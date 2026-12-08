@@ -29,6 +29,12 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
             super().log_message(fmt, *args)
 
 
+class DevHTTPServer(ThreadingHTTPServer):
+    # Python's default TCPServer.request_queue_size is 5, which drops concurrent
+    # ES module requests on unbundled no-store page loads.
+    request_queue_size = 128
+
+
 if __name__ == "__main__":
     print(f"serving on http://localhost:{PORT} (no-store)")
-    ThreadingHTTPServer(("", PORT), NoCacheHandler).serve_forever()
+    DevHTTPServer(("", PORT), NoCacheHandler).serve_forever()

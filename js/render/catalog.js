@@ -17,9 +17,10 @@ import { PLACEHOLDERS } from './placeholders.js';
 import { paperLayer } from './shapes.js';
 import { drawBook, drawBookFlat } from './book.js';
 import { drawStrokes, faceRect } from './board.js';
-import { fillEllipse, fillCircle, shade } from './shapes.js';
+import { fillEllipse, fillCircle, fillRR, shade } from './shapes.js';
 import { isFood, portionsLeft, wholePortions } from '../model/food.js';
 import { isVessel, holds, fullness, drinkColor } from '../model/drink.js';
+import { isGiftLocked } from '../model/unlocks.js';
 
 const DRAWINGS_DIR = 'assets/drawings';
 
@@ -72,8 +73,8 @@ export async function loadCatalog() {
      * the drawer was a cupboard that already held every meal, and the whole
      * activity had no reason to exist.
      */
-    inCategory: (categoryId) => [...byId.values()]
-      .filter((i) => i.cat === categoryId && !i.made),
+    inCategory: (categoryId, unlocked = []) => [...byId.values()]
+      .filter((i) => i.cat === categoryId && !i.made && !(i.lockedGift && isGiftLocked(i.id, unlocked))),
   };
 }
 
@@ -238,6 +239,22 @@ export function drawItemArt(ctx, def, tint = 0, design = null, placed = null) {
     if (def.id === 'whiteboard') {
       PLACEHOLDERS.whiteboard(ctx, def.w, def.h, def.colors[tint % def.colors.length]);
       drawStrokes(ctx, design, faceRect(def.w, def.h));
+      return;
+    }
+    // Framed custom wall art: if she painted on a picture or poster, show her
+    // strokes clipped cleanly inside the frame instead of the stock landscape.
+    if ((def.id === 'picture' || def.id === 'poster') && design?.strokes?.length) {
+      const c = def.colors[tint % def.colors.length];
+      PLACEHOLDERS[def.id](ctx, def.w, def.h, c);
+      const pad = def.id === 'picture' ? 10 : 8;
+      const rect = { x: -def.w / 2 + pad, y: -def.h + pad, w: def.w - pad * 2, h: def.h - pad * 2 };
+      fillRR(ctx, rect.x, rect.y, rect.w, rect.h, 2, '#fbfaf6');
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(rect.x, rect.y, rect.w, rect.h);
+      ctx.clip();
+      drawStrokes(ctx, design, rect);
+      ctx.restore();
       return;
     }
     const paint = PLACEHOLDERS[def.id];

@@ -64,3 +64,6 @@ fridge is a cupboard, and gives no reason to cook.
 - **WHEN** a fridge that has been emptied is saved and reopened
 - **THEN** it is still empty rather than restocked
 
+
+### Requirement: Baking ingredients and cupcakes
+`dough` SHALL be a raw ingredient included in `FRIDGE_STOCK`. `cupcakes` SHALL be a cooked (`made: true`) 3-portion edible treat with `catEats: false` so cats ignore sweet cupcakes.

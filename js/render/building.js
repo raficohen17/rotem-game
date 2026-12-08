@@ -224,10 +224,25 @@ export function renderStreetThumbnail(world, width = 240) {
 
   const ground = height * 0.76;
   const sky = ctx.createLinearGradient(0, 0, 0, ground);
-  sky.addColorStop(0, '#2b3550');
-  sky.addColorStop(1, '#5c6d84');
+  const tod = world.timeOfDay ?? 'day';
+  if (tod === 'night') {
+    sky.addColorStop(0, '#18203c');
+    sky.addColorStop(1, '#313d62');
+  } else if (tod === 'sunset') {
+    sky.addColorStop(0, '#6a4b74');
+    sky.addColorStop(0.55, '#d47c6a');
+    sky.addColorStop(1, '#f0ba78');
+  } else {
+    sky.addColorStop(0, '#68a2d4');
+    sky.addColorStop(1, '#b9daf0');
+  }
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, width, ground);
+  if (tod === 'night') {
+    for (const [sx, sy] of [[0.14, 0.18], [0.38, 0.12], [0.64, 0.2], [0.85, 0.14]]) {
+      fillCircle(ctx, width * sx, ground * sy, 1.8, '#f7e8c4');
+    }
+  }
   ctx.fillStyle = '#b9b2a6';
   ctx.fillRect(0, ground, width, height * 0.1);
   ctx.fillStyle = '#4a4650';

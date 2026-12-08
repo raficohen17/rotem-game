@@ -171,10 +171,10 @@ export function beginTrip(character, legs) {
 export const WALK_SPEED = 240;
 
 /** Starts a character walking to a point in a room. Returns false if unreachable. */
-export function beginWalk(character, toRoom, targetX, roomWidth) {
+export function beginWalk(character, toRoom, targetX, roomWidth, then = null) {
   const legs = planWalk(character.room, toRoom, targetX, roomWidth);
   if (!legs) return false;
-  character.walk = { legs, index: 0 };
+  character.walk = { legs, index: 0, ...(then ? { then } : {}) };
   return true;
 }
 
@@ -209,7 +209,13 @@ export function stepWalk(character, dt, roomWidth) {
   walk.index += 1;
 
   const next = walk.legs[walk.index];
-  if (!next) { delete character.walk; return false; }
+  if (!next) {
+    const arrived = walk.then ?? null;
+    delete character.walk;
+    if (arrived) character.justArrived = arrived;
+    else character.justArrived = { kind: 'room', room: character.room };
+    return false;
+  }
 
   // Through the door, or up the stairs, and on into the next room — or out of
   // the building altogether, which is the same step with a different door.

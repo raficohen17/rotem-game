@@ -22,6 +22,8 @@ export const SWITCHES = {
   watch: { icon: 'tv', label: 'watch' },
   open: { icon: 'open', label: 'open' },
   cook: { icon: 'cook', label: 'cook' },
+  ring: { icon: 'shop', label: 'ring' },
+  party: { icon: 'light', label: 'party' },
 };
 
 /** Items whose action is a switch on the object. */
@@ -31,6 +33,9 @@ export const SWITCHED = {
   tv: 'watch',
   fridge: 'open',
   stove: 'cook',
+  cash_register: 'ring',
+  fairy_lights: 'light',
+  disco_ball: 'party',
 };
 
 export function switchFor(itemId) {
@@ -159,6 +164,15 @@ export const ACTIONS = {
        her whole torso cleared the rim and she looked perched on the edge. */
     seat: 0.15,
   },
+  hold: {
+    offset: 0,
+    facing: 1,
+    inFront: true,
+    label: 'hold',
+    icon: 'held',
+    carried: true,
+    gesture: 'hold',
+  },
 };
 
 /**
@@ -198,12 +212,19 @@ export const AFFORDS = {
   omelette: 'eat',
   soup: 'eat',
   egg_boiled: 'eat',
+  cupcakes: 'eat',
 
   whiteboard: 'write',
 
   glass: 'drink',
   mug: 'drink',
   dog_bowl: 'drink',
+
+  teddy: 'hold',
+  school_bag: 'hold',
+  ball: 'hold',
+  shopping_bag: 'hold',
+  unicorn_plush: 'hold',
 };
 
 /**

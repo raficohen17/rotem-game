@@ -52,7 +52,13 @@ export function createMenu(game) {
   }
 
   function buildControls() {
-    const controls = [];
+    const controls = [
+      // Clear of Slot 4's delete button (x=1168..1240, y=106..178).
+      button('mute', 1076, 16, TOUCH, TOUCH, {
+        icon: game.audio?.isMuted?.() ? 'soundOff' : 'soundOn',
+        round: true,
+      }),
+    ];
     for (let i = 0; i < MAX_WORLDS; i += 1) {
       const box = slotBox(i);
       const world = game.worlds[i];
@@ -98,12 +104,19 @@ export function createMenu(game) {
 
       const hit = hitTest(this.controls, x, y);
       if (!hit) return;
+      if (hit.id === 'mute') {
+        game.audio?.toggleMute?.();
+        this.controls = buildControls();
+        return;
+      }
       const [action, indexText] = hit.id.split(':');
       const index = Number(indexText);
 
       if (action === 'new') {
+        game.audio?.play('tap');
         createNew();
       } else if (action === 'open') {
+        game.audio?.play('tap');
         openWorld(game.worlds[index]);
       } else if (action === 'delete') {
         const doomed = game.worlds[index];

@@ -40,6 +40,10 @@ export const GRID = 1000;
 export const MAX_STROKES = 120;
 export const MAX_POINTS = 96;
 
+/** Tighter budget for framed custom wall art so 20 paintings stay under 40 KB. */
+export const MAX_ART_STROKES = 60;
+export const MAX_ART_POINTS = 64;
+
 /** How far the finger travels before another point is worth keeping. */
 export const MIN_STEP = 9;
 
@@ -68,8 +72,8 @@ export function isBlank(board) {
 }
 
 /** Whether there is room for another line on it. */
-export function hasRoom(board) {
-  return (board?.strokes?.length ?? 0) < MAX_STROKES;
+export function hasRoom(board, maxStrokes = MAX_STROKES) {
+  return (board?.strokes?.length ?? 0) < maxStrokes;
 }
 
 /**
@@ -77,8 +81,8 @@ export function hasRoom(board) {
  *
  * @returns {boolean} whether the board took it
  */
-export function startStroke(board, color, x, y) {
-  if (!board || !hasRoom(board)) return false;
+export function startStroke(board, color, x, y, maxStrokes = MAX_STROKES) {
+  if (!board || !hasRoom(board, maxStrokes)) return false;
   if (!Number.isInteger(color) || color < 0 || color >= MARKER_COLORS.length) return false;
   board.strokes.push({ c: color, p: [round(x), round(y)] });
   return true;
@@ -91,10 +95,10 @@ export function startStroke(board, color, x, y) {
  * finger resting still on the glass sends a point every frame, and sixty
  * identical points is a stroke that costs sixty times what it is worth.
  */
-export function extendStroke(board, x, y) {
+export function extendStroke(board, x, y, maxPoints = MAX_POINTS) {
   const stroke = board?.strokes?.[board.strokes.length - 1];
   if (!stroke) return false;
-  if (stroke.p.length >= MAX_POINTS * 2) return false;
+  if (stroke.p.length >= maxPoints * 2) return false;
 
   const px = stroke.p[stroke.p.length - 2];
   const py = stroke.p[stroke.p.length - 1];
@@ -137,16 +141,16 @@ export function wipe(board) {
  * nothing at all: a board with no strokes is a board she can draw on, and a
  * board that is undefined is an item that draws half of itself.
  */
-export function clampBoard(design) {
+export function clampBoard(design, maxStrokes = MAX_STROKES, maxPoints = MAX_POINTS) {
   const strokes = Array.isArray(design?.strokes) ? design.strokes : [];
   const kept = [];
   for (const stroke of strokes) {
-    if (kept.length >= MAX_STROKES) break;
+    if (kept.length >= maxStrokes) break;
     const color = Number.isInteger(stroke?.c) && stroke.c >= 0
       && stroke.c < MARKER_COLORS.length ? stroke.c : 0;
     const points = Array.isArray(stroke?.p) ? stroke.p : [];
     const p = [];
-    for (let i = 0; i + 1 < points.length && p.length < MAX_POINTS * 2; i += 2) {
+    for (let i = 0; i + 1 < points.length && p.length < maxPoints * 2; i += 2) {
       const x = points[i];
       const y = points[i + 1];
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;

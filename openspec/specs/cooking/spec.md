@@ -107,3 +107,6 @@ using the same placing and stacking rules as everything else.
 - **WHEN** what is in a pan is dragged out
 - **THEN** it is out, and the pan is empty
 
+
+### Requirement: Oven baking uses a dedicated baking tray and lights the stove oven window
+`baking_tray` SHALL be a switch-free utensil in `kitchen`, and `{ needs: 'dough', in: 'baking_tray', makes: 'cupcakes', takes: 16 }` SHALL be a registered recipe that appears automatically in the wordless rulebook. While `dough` bakes in a `baking_tray` over a lit `stove`, the stove's lower oven glass SHALL glow warm amber with rising cupcake progress and play `ovenDing` on completion.

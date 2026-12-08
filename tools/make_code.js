@@ -13,13 +13,19 @@
  * cleared.
  */
 
-import { hashFor, cleanCode, lockId, LOCKED_PARTS, CODE_LENGTH } from '../js/model/unlocks.js';
+import {
+  hashFor, cleanCode, lockId, giftId, LOCKED_PARTS, LOCKED_GIFTS, CODE_LENGTH,
+} from '../js/model/unlocks.js';
 
 const [id, raw] = process.argv.slice(2);
+const allIds = [
+  ...LOCKED_PARTS.map((p) => lockId(p.key, p.index)),
+  ...LOCKED_GIFTS.map((g) => giftId(g.itemId)),
+];
 
 if (!id || !raw) {
-  console.error('usage: node tools/make_code.js <part> <code>');
-  console.error(`       <part> is one of: ${LOCKED_PARTS.map((p) => lockId(p.key, p.index)).join(', ')}`);
+  console.error('usage: node tools/make_code.js <part-or-gift> <code>');
+  console.error(`       valid ids: ${allIds.join(', ')}`);
   process.exit(1);
 }
 
@@ -30,9 +36,10 @@ if (code.length !== CODE_LENGTH) {
   process.exit(1);
 }
 
-const known = LOCKED_PARTS.find((p) => lockId(p.key, p.index) === id);
+const known = LOCKED_PARTS.find((p) => lockId(p.key, p.index) === id)
+  ?? LOCKED_GIFTS.find((g) => giftId(g.itemId) === id);
 if (!known) {
-  console.error(`no locked part called "${id}". Add it to LOCKED_PARTS first.`);
+  console.error(`no locked part or gift called "${id}". Add it to LOCKED_PARTS or LOCKED_GIFTS first.`);
   process.exit(1);
 }
 

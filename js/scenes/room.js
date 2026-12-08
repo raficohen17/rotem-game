@@ -25,17 +25,27 @@ import {
 } from '../model/using.js';
 import {
   seatsIn, seatEveryone, standEveryone, isClassSeated,
+  promptHands, tableHasFood, gatherForMeal,
 } from '../model/classroom.js';
 import {
-  drawRoomShell, drawRoomContents, roomContents, drawFloorSample,
-  ROOM_W, ROOM_H, FLOOR_Y, FLOOR_BAND,
+  drawRoomShell, drawRoomContents, drawRoomAtmosphere, roomContents, drawFloorSample, drawWallSample,
+  drawThoughtCloud, ROOM_W, ROOM_H, FLOOR_Y, FLOOR_BAND,
 } from '../render/room.js';
 import { itemBounds, boundsContain, clampScale, findSurface } from '../model/geometry.js';
 import {
-  placeItem, placeCharacter, placeCat, frontZ, backZ, WALL_COLORS, FLOOR_COLORS, FLOOR_STYLES,
+  placeItem, placeCharacter, placeCat, frontZ, backZ,
+  WALL_COLORS, WALL_STYLES, FLOOR_COLORS, FLOOR_STYLES, TIMES_OF_DAY,
 } from '../model/world.js';
+import { createCharacterSpec } from '../model/character.js';
+import {
+  OUTFIT_SLOTS, specForSlot, applyOutfit, saveEditedOutfit,
+} from '../model/wardrobe.js';
+import { isRollable, kickBall } from '../model/physics.js';
 import { createBook } from '../model/book.js';
-import { isVessel, isPourable, canPour, pourInto } from '../model/drink.js';
+import { isVessel, isPourable, canPour, pourInto, holds, sipsLeft } from '../model/drink.js';
+import {
+  activeThought, fulfillThought, triggerHug, triggerEmote, triggerGesture,
+} from '../model/moods.js';
 import { createCharacterCreator } from './charcreator.js';
 import { createCatCreator } from './catcreator.js';
 import { createRuleBook } from './rulebook.js';
@@ -43,12 +53,13 @@ import { drawIcon } from '../ui/icons.js';
 import { drawCat } from '../render/cat.js';
 import { createCatSpec } from '../model/cat.js';
 import {
-  isFood, putInside, takeOut, isPutAway, panSpot, stockList, freeShelf,
+  isFood, isEdible, portionsLeft, wholePortions,
+  putInside, takeOut, isPutAway, panSpot, stockList, freeShelf,
 } from '../model/food.js';
 import { utensils, clearProgress } from '../model/recipes.js';
 import { createBookDesigner } from './bookdesigner.js';
 import { createBoardScene } from './board.js';
-import { createBoard, traySpot, TRAY_STOCK } from '../model/board.js';
+import { createBoard, traySpot, TRAY_STOCK, MAX_ART_STROKES, MAX_ART_POINTS } from '../model/board.js';
 import { createHouse } from './house.js';
 
 const PANEL_TOP = 456;
@@ -93,8 +104,12 @@ export function createRoomScene(game, roomId, start = {}) {
   let open = start.open === true;
   let tab = catalog.categories.some((c) => c.id === start.tab)
     ? start.tab : catalog.categories[0].id;
+  let page = 0;
   let selected = null;
   let drag = null;
+  let swipe = null;
+  /** The character currently choosing an outfit from the 3-hanger wardrobe overlay. */
+  let wardrobeChar = null;
 
   /**
    * Where the room sits on screen. Both drawing and touch mapping read this,
@@ -329,11 +344,16 @@ export function createRoomScene(game, roomId, start = {}) {
     }) ?? null;
   }
 
-  /** Keeps anything placed within reach of a finger. */
+  /** Keeps anything placed inside the room walls and within reach of a finger. */
   function clampPlacement(entry, x, y) {
     const wall = isWallItem(entry);
+    const def = isItem(entry) ? catalog.get(entry.item) : null;
+    const rawHalf = isItem(entry)
+      ? ((entry.w ?? def?.w ?? 60) * (entry.scale ?? 1)) / 2
+      : CHAR_W / 2;
+    const margin = Math.max(30, Math.min(ROOM_W * 0.4, rawHalf));
     return {
-      x: Math.min(ROOM_W - 30, Math.max(30, x)),
+      x: Math.min(ROOM_W - margin, Math.max(margin, x)),
       y: wall
         ? Math.min(FLOOR_Y - 10, Math.max(40, y))
         : Math.min(FLOOR_BAND.bottom, Math.max(FLOOR_BAND.top, y)),
@@ -443,16 +463,20 @@ export function createRoomScene(game, roomId, start = {}) {
     }, back));
   }
 
-  /** Opens the whiteboard full screen, where a finger can draw on it. */
+  /** Opens the whiteboard (or a framed picture/poster with its built-in 8-color paintbox). */
   function openBoard(board, color = null) {
     const back = () => game.setScene(createRoomScene(game, roomId));
     board.design = board.design ?? createBoard();
+    const isFramedArt = board.item === 'picture' || board.item === 'poster';
+    const options = isFramedArt
+      ? { palette: [0, 1, 2, 3, 4, 5, 6, 7], maxStrokes: MAX_ART_STROKES, maxPoints: MAX_ART_POINTS }
+      : {};
     game.setScene(createBoardScene(game, board, room.items, back,
       // No markers anywhere: she is put back in the room with the class
       // drawer open, which is where the markers are. A palette with nothing
       // in it and no way out of it is a dead end.
       () => game.setScene(createRoomScene(game, roomId, { open: true, tab: 'class' })),
-      color));
+      color, options));
   }
 
   /**
@@ -539,6 +563,14 @@ export function createRoomScene(game, roomId, start = {}) {
     })];
   }
 
+  const unseenSet = () => new Set(game.unseen ?? []);
+
+  function tabHasUnseen(tabId) {
+    const unseen = unseenSet();
+    if (!unseen.size) return false;
+    return catalog.inCategory(tabId, game.unlocks).some((def) => unseen.has(def.id));
+  }
+
   function tabs() {
     if (!open) return [];
     const all = [
@@ -548,8 +580,39 @@ export function createRoomScene(game, roomId, start = {}) {
     const row = tabRow(all.length);
     return all.map((entry, i) => button(
       `tab:${entry.id}`, row.at(i), row.y, row.w, row.h,
-      { active: entry.id === tab, tabInfo: entry },
+      { active: entry.id === tab, tabInfo: entry, hasUnseen: tabHasUnseen(entry.id) },
     ));
+  }
+
+  const PAGE_SIZE = 9;
+  const MAX_UNPAGED = 10;
+
+  /** Lays out a row of drawer items, paging cleanly whenever more than 10 exist. */
+  function paginate(entries) {
+    if (entries.length <= MAX_UNPAGED) {
+      return entries.map((e, i) => button(
+        e.id, CELL.x + i * CELL.step, CELL.y, CELL.w, CELL.h, e.opts,
+      ));
+    }
+    const pages = Math.ceil(entries.length / PAGE_SIZE);
+    page = Math.max(0, Math.min(pages - 1, page));
+    const slice = entries.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
+    const controls = slice.map((e, i) => button(
+      e.id, 112 + i * CELL.step, CELL.y, CELL.w, CELL.h, e.opts,
+    ));
+    if (page > 0) {
+      controls.push(button('pagePrev', 24, 588, PIP, PIP, { icon: 'chevronLeft', round: true }));
+    }
+    if (page < pages - 1) {
+      const unseen = unseenSet();
+      const moreUnseen = entries.slice((page + 1) * PAGE_SIZE)
+        .some((e) => e.opts?.def && unseen.has(e.opts.def.id));
+      // Ends at x=1180, leaving a 24px gap before the drawer close button at x=1204.
+      controls.push(button('pageNext', 1108, 588, PIP, PIP, {
+        icon: 'chevronRight', round: true, hasUnseen: moreUnseen,
+      }));
+    }
+    return controls;
   }
 
   function panelContents() {
@@ -563,7 +626,13 @@ export function createRoomScene(game, roomId, start = {}) {
         `paint:${i}`, CELL.x + i * 70, CELL.y + 4, 64, 64,
         { swatch: color, color, active: current === color },
       ));
-      if (paintingWall) return colors;
+      if (paintingWall) {
+        const patterns = WALL_STYLES.map((style, i) => button(
+          `wallStyle:${style}`, CELL.x + i * 102, CELL.y + 78, 94, 74,
+          { wallStyle: style, active: (room.wallStyle ?? 'plain') === style },
+        ));
+        return [...colors, ...patterns];
+      }
 
       // The floor also gets a surface, chosen separately from its colour —
       // six patterns times ten colours is sixty floors rather than six.
@@ -575,30 +644,25 @@ export function createRoomScene(game, roomId, start = {}) {
     }
 
     if (tab === 'people') {
-      const controls = [
-        button('addPerson', CELL.x, CELL.y, CELL.w, CELL.h, { addPerson: true }),
-        button('addCat', CELL.x + CELL.step, CELL.y, CELL.w, CELL.h, { addCat: true }),
+      const entries = [
+        { id: 'addPerson', opts: { addPerson: true } },
+        { id: 'addCat', opts: { addCat: true } },
+        ...cast().map((character, i) => ({ id: `person:${i}`, opts: { character } })),
       ];
-      cast().forEach((character, i) => {
-        controls.push(button(`person:${i}`, CELL.x + (i + 2) * CELL.step, CELL.y,
-          CELL.w, CELL.h, { character }));
-      });
-      return controls;
+      return paginate(entries);
     }
 
     // The recipe book sits at the front of the kitchen drawer, where the
     // things it is about are. Nothing else in the house tells her that an egg
     // goes in a pan.
-    const first = tab === 'kitchen'
-      ? [button('recipes', CELL.x, CELL.y, CELL.w, CELL.h, { recipes: true })]
-      : [];
-    return [
-      ...first,
-      ...catalog.inCategory(tab).map((def, i) => button(
-        `item:${def.id}`, CELL.x + (i + first.length) * CELL.step, CELL.y,
-        CELL.w, CELL.h, { def },
-      )),
+    const unseen = unseenSet();
+    const entries = [
+      ...(tab === 'kitchen' ? [{ id: 'recipes', opts: { recipes: true } }] : []),
+      ...catalog.inCategory(tab, game.unlocks).map((def) => ({
+        id: `item:${def.id}`, opts: { def, isUnseen: unseen.has(def.id) },
+      })),
     ];
+    return paginate(entries);
   }
 
   /**
@@ -639,125 +703,365 @@ export function createRoomScene(game, roomId, start = {}) {
   function selectionControls() {
     if (!selected) return [];
 
-    const book = isItem(selected) && selected.item === 'book';
-    const board = isItem(selected) && selected.item === 'whiteboard';
+    const itemSelected = isItem(selected);
+    const def = itemSelected ? catalog.get(selected.item) : null;
+    const book = itemSelected && selected.item === 'book';
+    const board = itemSelected && (selected.item === 'whiteboard'
+      || selected.item === 'picture' || selected.item === 'poster');
     const pen = boardForPen(selected);
-    const flick = isItem(selected) ? switchFor(selected.item) : null;
-    const ids = isItem(selected)
+    const flick = itemSelected ? switchFor(selected.item) : null;
+    const wholeCake = itemSelected && selected.item === 'cake'
+      && portionsLeft(selected) === wholePortions('cake');
+    const mealTable = itemSelected && tableHasFood(selected, room.items, (id) => catalog.get(id));
+    const litTv = itemSelected && selected.item === 'tv' && isOn(selected);
+    const timeProp = itemSelected && (selected.item === 'window' || selected.item === 'clock');
+    const isWardrobe = itemSelected && selected.item === 'wardrobe' && cast().length > 0;
+    const isFish = itemSelected && selected.item === 'fish_tank';
+    const rollable = itemSelected && isRollable(selected);
+    const tod = game.world.timeOfDay ?? 'day';
+    const timeIcon = tod === 'night' ? 'moon' : tod === 'sunset' ? 'sunset' : 'sun';
+    const hasColors = itemSelected && (def?.colors?.length ?? 0) > 1;
+    const nearWardrobe = !itemSelected && room.items.some((i) => (
+      i.item === 'wardrobe' && Math.abs(i.x - selected.x) <= USE_REACH
+    ));
+
+    const playIds = itemSelected
       ? [
         ...(book ? [['design', 'looks']] : []),
         ...(board || pen ? [['draw', 'marker']] : []),
         ...(flick ? [['flick', SWITCHES[flick].icon]] : []),
-        ['shrink', 'shrink'], ['grow', 'grow'], ['flip', 'flip'],
-        ['sendBack', 'layerDown'], ['bringFront', 'layerUp'], ['delete', 'trash'],
+        ...(litTv ? [['tvChannel', 'tvChannel']] : []),
+        ...(timeProp ? [['time', timeIcon]] : []),
+        ...(isWardrobe ? [['wardrobe', 'hanger']] : []),
+        ...(isFish ? [['feedFish', 'eat']] : []),
+        ...(rollable ? [['kick', 'walk']] : []),
+        ...(wholeCake ? [['candles', 'flame']] : []),
+        ...(mealTable ? [['gather', 'gather']] : []),
       ]
       : [
         ...(nearestUsable(selected) ? [['use', useIcon(selected)]] : []),
+        ...(nearWardrobe ? [['wardrobe', 'hanger']] : []),
         ...(canRaiseHand(selected) ? [['hand', selected.hand ? 'handDown' : 'handUp']] : []),
         ...(isUsing(selected) ? [['stop', 'cross']] : []),
-        ['edit', 'person'], ['delete', 'trash'],
       ];
 
-    const t = transform();
-    const width = ids.length * PIP + (ids.length - 1) * 6;
+    const arrangeIds = itemSelected
+      ? [
+        ...(hasColors ? [['color', 'palette']] : []),
+        ['shrink', 'shrink'], ['grow', 'grow'], ['flip', 'flip'],
+        ['sendBack', 'layerDown'], ['bringFront', 'layerUp'], ['delete', 'trash'],
+      ]
+      : [['edit', 'person'], ['delete', 'trash']];
+
+    const PIP_GAP = 6;
+    const GROUP_GAP = playIds.length && arrangeIds.length ? 18 : 0;
+    const count = playIds.length + arrangeIds.length;
+    const width = count * PIP + Math.max(0, count - 1) * PIP_GAP + (GROUP_GAP ? GROUP_GAP - PIP_GAP : 0);
 
     // The row sits above the object at its natural height, not its scaled one.
-    // Measuring the live size moved the buttons on every tap of grow or
-    // shrink — sliding them out from under the one finger that is tapping the
-    // same button several times in a row, which is exactly how resizing is
-    // used. Moving the object still moves the row with it.
-    const height = isItem(selected)
-      ? (selected.h ?? catalog.get(selected.item)?.h ?? 0)
+    const height = itemSelected
+      ? (selected.h ?? def?.h ?? 0)
       : charHeight(selected.spec);
 
     // Above the object, or below it when that would leave the screen.
-    let top = t.y + (selected.y - height) * t.s - PIP - 14;
-    if (top < 12) top = t.y + selected.y * t.s + 14;
+    let top = transform().y + (selected.y - height) * transform().s - PIP - 14;
+    if (top < 12) top = transform().y + selected.y * transform().s + 14;
+    const t = transform();
     const left = Math.min(1280 - width - 16, Math.max(16, t.x + selected.x * t.s - width / 2));
 
-    return ids.map(([id, icon], i) => button(
-      id, left + i * (PIP + 6), top, PIP, PIP,
-      { icon, round: true, tone: id === 'delete' ? 'danger' : undefined },
-    ));
+    const out = [];
+    let cursor = left;
+    for (const [id, icon] of playIds) {
+      out.push(button(id, cursor, top, PIP, PIP, {
+        icon, round: true, tone: id === 'stop' ? undefined : 'good',
+      }));
+      cursor += PIP + PIP_GAP;
+    }
+    if (GROUP_GAP) cursor += GROUP_GAP - PIP_GAP;
+    for (const [id, icon] of arrangeIds) {
+      out.push(button(id, cursor, top, PIP, PIP, {
+        icon, round: true, tone: id === 'delete' ? 'danger' : undefined,
+      }));
+      cursor += PIP + PIP_GAP;
+    }
+    return out;
   }
 
-  const allControls = () => [
-    ...permanent(), ...tabs(), ...panelContents(), ...selectionControls(),
-  ];
+  /** Controls for the 3-hanger wardrobe overlay when open. */
+  function wardrobeControls() {
+    if (!wardrobeChar) return [];
+    const controls = [
+      button('wardrobeClose', 972, 136, PIP, PIP, { icon: 'cross', round: true }),
+    ];
+    const active = wardrobeChar.activeOutfit ?? 0;
+    for (let i = 0; i < OUTFIT_SLOTS; i += 1) {
+      const x = 266 + i * 260;
+      controls.push(button(`hanger:${i}`, x, 168, 228, 316, { hanger: i, active: active === i }));
+      controls.push(button(`hangerEdit:${i}`, x + 78, 500, PIP, PIP, {
+        icon: 'paint', round: true, tone: 'accent',
+      }));
+    }
+    return controls;
+  }
+
+  /** Screen-space tappable Thought Bubbles in Room view (hidden while drawer or selection bar is up). */
+  function thoughtBubbles() {
+    if (open || selected || wardrobeChar) return [];
+    const t = transform();
+    const out = [];
+    for (const c of cast()) {
+      const thought = activeThought(c, game.time);
+      if (!thought) continue;
+      const bx = Math.max(16, Math.min(1280 - PIP - 16, t.x + c.x * t.s - PIP / 2));
+      const by = Math.max(16, t.y + (c.y - charHeight(c.spec)) * t.s - PIP - 12);
+      out.push(button(`thought:${c.uid}`, bx, by, PIP, PIP, { character: c, thought }));
+    }
+    return out;
+  }
+
+  const allControls = () => (wardrobeChar
+    ? wardrobeControls()
+    : [...permanent(), ...thoughtBubbles(), ...tabs(), ...panelContents(), ...selectionControls()]);
 
   // ---------------------------------------------------------------- input
 
   function act(hit) {
     switch (hit.id) {
-      case 'back': game.setScene(createHouse(game)); return true;
+      case 'back': game.audio?.play('tap'); game.setScene(createHouse(game)); return true;
       case 'classSit': {
         const here = cast().filter((c) => !c.walk);
         if (isClassSeated(here, room.items)) standEveryone(here);
         else seatEveryone(here, room.items);
+        game.audio?.play('tap');
         game.persist();
         return true;
       }
-      case 'hand': toggleHand(selected); game.persist(); return true;
-      case 'drawer': open = !open; return true;
-      case 'addPerson': openCreator(null); return true;
-      case 'addCat': openCatCreator(); return true;
+      case 'hand': toggleHand(selected); game.audio?.play('tap'); game.persist(); return true;
+      case 'drawer': open = !open; game.audio?.play('tap'); return true;
+      case 'pagePrev': page = Math.max(0, page - 1); game.audio?.play('tap'); return true;
+      case 'pageNext': page += 1; game.audio?.play('tap'); return true;
+      case 'addPerson': game.audio?.play('tap'); openCreator(null); return true;
+      case 'addCat': game.audio?.play('tap'); openCatCreator(); return true;
       case 'recipes':
+        game.audio?.play('tap');
         game.setScene(createRuleBook(game, () => game.setScene(createRoomScene(game, roomId))));
         return true;
-      case 'edit': openCreator(selected); return true;
+      case 'edit': game.audio?.play('tap'); openCreator(selected); return true;
       case 'use': {
         const item = nearestUsable(selected);
         if (!item) return true;
         if (isInstant(item.item)) {
-          // A bite rather than an occupation: she stays put and takes another
-          // if she wants one. The last mouthful clears the plate away, but only
-          // once the bite has been seen — taking it the instant the tap landed
-          // was what made food look like it simply vanished.
-          // The plate stays when it is finished — an empty one with crumbs on
-          // it is the end of a meal. Taking it away made food look like it had
-          // simply vanished.
           actOnce(selected, item, game.time);
+          game.audio?.play(useFor(item.item) === 'drink' ? 'pour' : 'munch');
+          triggerEmote(selected, 'hearts', game.time, 1.4);
         } else {
           beginUse(selected, item);
+          if (useFor(item.item) === 'write') promptHands(cast(), selected.uid);
+          game.audio?.play(useFor(item.item) === 'shower' ? 'shower' : 'tap');
+        }
+        if (fulfillThought(selected, item.uid, game.time)) game.audio?.play('cheer');
+        game.juice?.pop(item.uid, game.time, 'switch');
+        game.persist();
+        return true;
+      }
+      case 'candles': {
+        if (!selected || selected.item !== 'cake') return true;
+        if (!selected.candles) {
+          selected.candles = true;
+          game.juice?.pop(selected.uid, game.time, 'switch');
+          game.audio?.play('switch');
+        } else {
+          delete selected.candles;
+          // Blow out candles: nearby characters cheer with confetti!
+          for (const c of cast()) {
+            if (c.walk) continue;
+            triggerGesture(c, 'cheer', game.time, 1.6);
+            triggerEmote(c, 'stars', game.time, 1.8);
+          }
+          game.juice?.burst(selected.x, selected.y - 60, game.time, 'confetti', roomId);
+          game.audio?.play('cheer');
         }
         game.persist();
         return true;
       }
-      case 'stop': stopUsing(selected); game.persist(); return true;
-      case 'flick': toggleSwitch(selected); game.persist(); return true;
-      case 'design': openBookDesigner(selected); return true;
+      case 'gather': {
+        if (!selected || selected.item !== 'table_dining') return true;
+        const inBuilding = game.world.characters.filter((c) => c.building === game.building.id);
+        gatherForMeal(inBuilding, selected, roomId, room.items, ROOM_W);
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        game.audio?.play('cheer');
+        game.persist();
+        return true;
+      }
+      case 'tvChannel': {
+        if (!selected || selected.item !== 'tv') return true;
+        selected.channel = ((selected.channel ?? 0) + 1) % 3;
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        game.audio?.play('switch');
+        game.persist();
+        return true;
+      }
+      case 'time': {
+        const idx = TIMES_OF_DAY.indexOf(game.world.timeOfDay ?? 'day');
+        game.world.timeOfDay = TIMES_OF_DAY[(idx + 1) % TIMES_OF_DAY.length];
+        game.audio?.play('switch');
+        game.captureThumb();
+        game.persist();
+        return true;
+      }
+      case 'wardrobe': {
+        const target = isItem(selected)
+          ? cast().slice().sort((a, b) => Math.abs(a.x - selected.x) - Math.abs(b.x - selected.x))[0]
+          : selected;
+        if (target) {
+          wardrobeChar = target;
+          game.audio?.play('tap');
+        }
+        return true;
+      }
+      case 'wardrobeClose': wardrobeChar = null; game.audio?.play('tap'); return true;
+      case 'feedFish': {
+        if (!selected || selected.item !== 'fish_tank') return true;
+        selected.fedUntil = game.time + 3.0;
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        game.audio?.play('pour');
+        return true;
+      }
+      case 'kick': {
+        if (!selected || !isRollable(selected)) return true;
+        const dir = selected.x > ROOM_W / 2 ? -1 : 1;
+        kickBall(selected, dir, 360);
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        game.audio?.play('drop');
+        return true;
+      }
+      case 'stop': stopUsing(selected); game.audio?.play('tap'); game.persist(); return true;
+      case 'flick': {
+        const on = toggleSwitch(selected);
+        const sw = switchFor(selected.item);
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        if (sw === 'ring') game.audio?.play('ovenDing');
+        else if (sw === 'party' && on) game.audio?.play('cheer');
+        else game.audio?.play(sw === 'cook' && on ? 'sizzle' : 'switch');
+        game.persist();
+        return true;
+      }
+      case 'color': {
+        const def = catalog.get(selected.item);
+        if (def?.colors?.length > 1) {
+          selected.tint = ((selected.tint ?? 0) + 1) % def.colors.length;
+          game.juice?.pop(selected.uid, game.time, 'switch');
+          game.audio?.play('tap');
+          game.persist();
+        }
+        return true;
+      }
+      case 'design': game.audio?.play('tap'); openBookDesigner(selected); return true;
       case 'draw': {
+        game.audio?.play('tap');
         const pen = boardForPen(selected);
         if (pen) openBoard(pen, selected.tint ?? 0);
         else openBoard(selected);
         return true;
       }
-      case 'delete': removeSelected(); return true;
+      case 'delete': game.audio?.play('tap'); removeSelected(); return true;
       default: break;
     }
 
     const [kind, value] = hit.id.split(':');
-    if (kind === 'tab') { tab = value; return true; }
+    if (kind === 'hanger') {
+      const slot = Number(value);
+      applyOutfit(wardrobeChar, slot);
+      game.juice?.burst(wardrobeChar.x, wardrobeChar.y - 160, game.time, 'sparkle', roomId);
+      triggerEmote(wardrobeChar, 'stars', game.time, 1.5);
+      game.audio?.play('cheer');
+      game.persist();
+      wardrobeChar = null;
+      return true;
+    }
+    if (kind === 'hangerEdit') {
+      const slot = Number(value);
+      const who = wardrobeChar;
+      wardrobeChar = null;
+      const back = () => game.setScene(createRoomScene(game, roomId));
+      game.setScene(createCharacterCreator(game, (editedSpec) => {
+        saveEditedOutfit(who, slot, editedSpec);
+        game.persist();
+        back();
+      }, back, specForSlot(who, slot)));
+      return true;
+    }
+    if (kind === 'tab') { tab = value; page = 0; game.audio?.play('tap'); return true; }
     if (kind === 'paint') {
       if (tab === 'paintWall') room.wall = hit.color;
       else room.floor = hit.color;
+      game.audio?.play('tap');
+      game.persist();
+      return true;
+    }
+    if (kind === 'wallStyle') {
+      room.wallStyle = hit.wallStyle;
+      game.audio?.play('tap');
       game.persist();
       return true;
     }
     if (kind === 'surface') {
       room.floorStyle = hit.floorStyle;
+      game.audio?.play('tap');
       game.persist();
       return true;
     }
-    if (kind === 'person') { selected = hit.character; return true; }
+    if (kind === 'person') { selected = hit.character; game.audio?.play('tap'); return true; }
+    if (kind === 'thought') {
+      const { character, thought } = hit;
+      if (thought.isCat) {
+        fulfillThought(character, thought.targetUid, game.time);
+        game.audio?.play('purr');
+      } else {
+        const item = room.items.find((i) => i.uid === thought.targetUid);
+        if (item) {
+          if (isInstant(item.item)) {
+            actOnce(character, item, game.time);
+            game.audio?.play(useFor(item.item) === 'drink' ? 'pour' : 'munch');
+          } else {
+            beginUse(character, item);
+            game.audio?.play('tap');
+          }
+          fulfillThought(character, item.uid, game.time);
+          game.juice?.pop(item.uid, game.time, 'switch');
+          game.persist();
+        } else {
+          selected = character;
+        }
+      }
+      return true;
+    }
 
     if (!selected) return false;
     switch (hit.id) {
-      case 'shrink': selected.scale = clampScale(selected.scale - 0.15); break;
-      case 'grow': selected.scale = clampScale(selected.scale + 0.15); break;
-      case 'flip': selected.flip = !selected.flip; break;
-      case 'bringFront': selected.z = frontZ([...room.items, ...cast()]); break;
-      case 'sendBack': selected.z = backZ([...room.items, ...cast()]); break;
+      case 'shrink':
+        selected.scale = clampScale(selected.scale - 0.15);
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        game.audio?.play('tap');
+        break;
+      case 'grow':
+        selected.scale = clampScale(selected.scale + 0.15);
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        game.audio?.play('tap');
+        break;
+      case 'flip':
+        selected.flip = !selected.flip;
+        game.juice?.pop(selected.uid, game.time, 'switch');
+        game.audio?.play('tap');
+        break;
+      case 'bringFront':
+        selected.z = frontZ([...room.items, ...cast()]);
+        game.audio?.play('tap');
+        break;
+      case 'sendBack':
+        selected.z = backZ([...room.items, ...cast()]);
+        game.audio?.play('tap');
+        break;
       default: return false;
     }
     game.persist();
@@ -771,12 +1075,17 @@ export function createRoomScene(game, roomId, start = {}) {
     enter() { selected = null; },
 
     onPointerDown(x, y) {
+      if (wardrobeChar) return;
       const hit = hitTest(allControls(), x, y);
 
       // Dragging out of the drawer is how furniture is placed, so a press on a
       // drawer cell starts a placement rather than waiting for a tap.
       if (hit?.def) {
         drag = { mode: 'place', def: hit.def, sx: x, sy: y };
+        return;
+      }
+      if (open && y >= PANEL_TOP && !hit) {
+        swipe = { x, y };
         return;
       }
       if (hit) return; // everything else acts on tap, so a slip does nothing
@@ -805,6 +1114,15 @@ export function createRoomScene(game, roomId, start = {}) {
     },
 
     onPointerUp(x, y) {
+      if (swipe) {
+        const dx = x - swipe.x;
+        swipe = null;
+        if (Math.abs(dx) > 48) {
+          page = dx < 0 ? page + 1 : Math.max(0, page - 1);
+          game.audio?.play('tap');
+        }
+        return;
+      }
       if (!drag) return;
 
       if (drag.mode === 'place') {
@@ -813,10 +1131,6 @@ export function createRoomScene(game, roomId, start = {}) {
           const p = toRoom(x, y);
           const entry = placeItem(drag.def.id, p.x, p.y);
           if (entry.item === 'book') entry.design = createBook();
-          // Dropped on an open fridge, food goes in it. The door has to be open
-          // — putting a cake through a shut door would be a conjuring trick,
-          // and having to open it first is what makes the fridge feel like a
-          // place rather than a decoration.
           const larder = openFridgeAt(p.x, p.y);
           const vessel = utensilAt(p.x, p.y);
           if (larder && isFood(entry)) {
@@ -828,32 +1142,57 @@ export function createRoomScene(game, roomId, start = {}) {
             putInTray(entry, board, catalog.get(board.item), trayCount(board));
           }
           else settle(entry, p.x, p.y);
-          // A carton brought straight out of the drawer onto a glass fills it
-          // on the way past, so pouring works the first time as well as later.
           const glass = isPourable(entry) ? vesselAt(p.x, p.y, entry.item) : null;
-          if (glass) pourInto(entry, glass);
+          const poured = Boolean(glass && pourInto(entry, glass));
           room.items.push(entry);
-          // A new fridge comes with something in it. An empty one is a
-          // cupboard, and gives her no reason to cook.
           if (switchFor(entry.item) === 'open') stockFridge(entry);
-          // And a new board comes with markers in its tray, for the same
-          // reason: an empty one is a blank wall she cannot draw on.
           if (entry.item === 'whiteboard') stockBoard(entry);
           selected = entry;
+          game.clearUnseen?.(entry.item);
+          game.juice?.pop(entry.uid, game.time, 'drop');
+          game.audio?.play(poured ? 'pour' : 'drop');
           game.persist();
         }
       } else {
-        // Dragged clear of the fridge it was in, it comes out. Dropped back on
-        // an open one, it goes in — so the same gesture puts food away and
-        // fetches it out again.
         const moved = drag.target;
         const p0 = toRoom(x, y);
-        // Pouring is the one gesture that changes two things at once: a measure
-        // leaves the carton and appears in the glass. The carton goes back to
-        // where it was standing, because it was tipped, not moved.
-        const glass = moved && isPourable(moved) ? vesselAt(p0.x, p0.y, moved.item) : null;
-        if (glass && pourInto(moved, glass)) {
+        // Direct Drag-to-Feed: edible food or a filled vessel dropped on a character feeds in 1 motion.
+        // Raw ingredients and cartons drop normally so cooking and pouring stay meaningful.
+        const canFeed = moved && isItem(moved)
+          && (isEdible(moved) || (isVessel(moved) && holds(moved) && sipsLeft(moved) > 0));
+        const fedTarget = canFeed
+          ? cast().find((c) => Math.abs(c.x - p0.x) <= CHAR_W * 0.55
+              && p0.y >= c.y - charHeight(c.spec) && p0.y <= c.y + 16)
+          : null;
+        if (fedTarget) {
+          actOnce(fedTarget, moved, game.time);
           settle(moved, drag.fromX ?? moved.x, drag.fromY ?? moved.y);
+          triggerEmote(fedTarget, 'hearts', game.time, 1.5);
+          if (fulfillThought(fedTarget, moved.uid, game.time)) game.audio?.play('cheer');
+          else game.audio?.play(isVessel(moved) ? 'pour' : 'munch');
+          game.juice?.pop(moved.uid, game.time, 'switch');
+          game.persist();
+          drag = null;
+          return;
+        }
+
+        // Drop-to-Hug: releasing a dragged character overlapping another hugs and steps aside.
+        if (moved && !isItem(moved)) {
+          const friend = cast().find((c) => c !== moved && Math.abs(c.x - moved.x) < CHAR_W * 0.55);
+          if (friend) {
+            triggerHug(moved, friend, game.time, ROOM_W);
+            game.audio?.play('cheer');
+            game.persist();
+            drag = null;
+            return;
+          }
+        }
+
+        const glass = moved && isPourable(moved) ? vesselAt(p0.x, p0.y, moved.item) : null;
+        const poured = Boolean(glass && pourInto(moved, glass));
+        if (poured) {
+          settle(moved, drag.fromX ?? moved.x, drag.fromY ?? moved.y);
+          game.juice?.pop(glass.uid, game.time, 'switch');
         }
         if (moved && isFood(moved)) {
           const p = toRoom(x, y);
@@ -864,15 +1203,11 @@ export function createRoomScene(game, roomId, start = {}) {
           }
           else if (vessel) putInPan(moved, vessel);
           else if (isPutAway(moved)) {
-            // Out of the pan it was in, so whatever it had cooked so far stops.
             clearProgress(hostOf(moved));
             takeOut(moved);
             settle(moved, p.x, p.y);
           }
         }
-        // A marker goes in the tray of the board it is dropped on, and comes
-        // out again when it is dragged off — the same gesture both ways, which
-        // is the one the fridge already taught.
         else if (moved?.item === 'marker') {
           const board = boardAt(p0.x, p0.y);
           if (board) {
@@ -883,8 +1218,15 @@ export function createRoomScene(game, roomId, start = {}) {
             settle(moved, p0.x, p0.y);
           }
         }
-        // A pan pushed along the counter takes its contents with it.
-        if (moved) carryContents(moved);
+        if (moved) {
+          carryContents(moved);
+          const movedDist = Math.hypot((moved.x ?? 0) - (drag.fromX ?? 0), (moved.y ?? 0) - (drag.fromY ?? 0));
+          if (poured) game.audio?.play('pour');
+          else if (movedDist > 8) {
+            if (isItem(moved)) game.juice?.pop(moved.uid, game.time, 'drop');
+            game.audio?.play('drop');
+          }
+        }
         game.persist();
       }
       drag = null;
@@ -892,7 +1234,19 @@ export function createRoomScene(game, roomId, start = {}) {
 
     onTap(x, y) {
       const hit = hitTest(allControls(), x, y);
-      if (hit) act(hit);
+      if (hit) { act(hit); return; }
+      if (wardrobeChar) { wardrobeChar = null; return; }
+      // Room-only Cat Petting: tap a cat for purr + stretch + hearts without selecting it.
+      if (inRoom(x, y)) {
+        const p = toRoom(x, y);
+        const petted = catsHere().find((c) => (
+          Math.abs(p.x - c.x) <= 54 && p.y >= c.y - 66 && p.y <= c.y + 8
+        ));
+        if (petted) {
+          petted.purrUntil = game.time + 1.8;
+          game.audio?.play('purr');
+        }
+      }
     },
 
     draw(ctx) {
@@ -900,13 +1254,15 @@ export function createRoomScene(game, roomId, start = {}) {
       ctx.fillRect(0, 0, 1280, 720);
 
       const t = transform();
+      const atmo = { timeOfDay: game.world.timeOfDay, rain: game.world.rain };
       ctx.save();
       fillRR(ctx, t.x, t.y, ROOM_W * t.s, ROOM_H * t.s, 14, '#000');
       ctx.clip();
       ctx.translate(t.x, t.y);
       ctx.scale(t.s, t.s);
-      drawRoomShell(ctx, room);
-      drawRoomContents(ctx, room, cast(), catalog, game.time, selected, catsHere());
+      drawRoomShell(ctx, room, atmo);
+      drawRoomContents(ctx, room, cast(), catalog, game.time, selected, catsHere(), game.juice);
+      drawRoomAtmosphere(ctx, room, catalog, game.time, atmo);
       ctx.restore();
 
       // A bright line along the surface a drag will land on.
@@ -924,10 +1280,17 @@ export function createRoomScene(game, roomId, start = {}) {
         ctx.restore();
       }
 
-      if (open) drawDrawer(ctx, tabs(), panelContents(), tab, game.time, room.floor);
+      if (open) drawDrawer(ctx, tabs(), panelContents(), tab, game.time, room.floor, room.wall);
 
       drawButtons(ctx, permanent());
+      if (!open && (game.unseen?.length ?? 0) > 0) {
+        drawSparkleDot(ctx, 1204 + PIP - 8, 640 + 8, game.time);
+      }
+      for (const b of thoughtBubbles()) {
+        drawThoughtCloud(ctx, b, b.thought.icon, game.time);
+      }
       drawButtons(ctx, selectionControls());
+      if (wardrobeChar) drawWardrobeOverlay(ctx, wardrobeChar, wardrobeControls(), game.time);
 
       if (drag?.mode === 'place') {
         ctx.save();
@@ -942,7 +1305,7 @@ export function createRoomScene(game, roomId, start = {}) {
 
 // ---------------------------------------------------------------- drawing
 
-function drawDrawer(ctx, tabControls, contents, tab, time, floorColor) {
+function drawDrawer(ctx, tabControls, contents, tab, time, floorColor, wallColor) {
   drawPanel(ctx, 16, PANEL_TOP, 1248, 720 - PANEL_TOP, COLORS.panel, 24);
 
   for (const control of tabControls) {
@@ -958,6 +1321,7 @@ function drawDrawer(ctx, tabControls, contents, tab, time, floorColor) {
     } else {
       drawButton(ctx, { ...control, icon: info.icon, w: control.w, h: control.h, flat: true });
     }
+    if (control.hasUnseen) drawSparkleDot(ctx, control.x + control.w - 10, control.y + 10, time);
   }
 
   for (const control of contents) {
@@ -965,11 +1329,21 @@ function drawDrawer(ctx, tabControls, contents, tab, time, floorColor) {
       fillRR(ctx, control.x, control.y, control.w, control.h, 12, '#413945');
       drawFitted(ctx, control.def, control.x + control.w / 2, control.y + control.h - 12,
         control.w - 18, control.h - 24);
+      if (control.isUnseen) drawSparkleDot(ctx, control.x + control.w - 14, control.y + 14, time);
     } else if (control.addPerson) {
+      // A person with a plus badge, matching "add cat" right next to it.
       fillRR(ctx, control.x, control.y, control.w, control.h, 12, '#413945');
-      fillCircle(ctx, control.x + control.w / 2, control.y + control.h / 2, 26,
-        COLORS.buttonActive);
-      drawPlus(ctx, control.x + control.w / 2, control.y + control.h / 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(control.x, control.y, control.w, control.h);
+      ctx.clip();
+      const scale = (control.h - 24) / CHAR_H;
+      ctx.translate(control.x + control.w / 2, control.y + control.h - 10);
+      ctx.scale(scale, scale);
+      drawCharacter(ctx, createCharacterSpec(), time);
+      ctx.restore();
+      fillCircle(ctx, control.x + control.w - 24, control.y + 24, 17, COLORS.buttonActive);
+      drawPlus(ctx, control.x + control.w - 24, control.y + 24, 0.6);
     } else if (control.recipes) {
       fillRR(ctx, control.x, control.y, control.w, control.h, 12, '#413945');
       drawIcon(ctx, 'cook', control.x + control.w / 2, control.y + control.h / 2 - 8,
@@ -998,11 +1372,44 @@ function drawDrawer(ctx, tabControls, contents, tab, time, floorColor) {
       ctx.scale(scale, scale);
       drawCharacter(ctx, control.character.spec, time);
       ctx.restore();
+    } else if (control.wallStyle) {
+      drawWallSwatch(ctx, control, wallColor);
     } else if (control.floorStyle) {
       drawFloorSwatch(ctx, control, floorColor);
     } else {
       drawButton(ctx, control);
+      if (control.hasUnseen) drawSparkleDot(ctx, control.x + control.w - 10, control.y + 10, time);
     }
+  }
+}
+
+/** Pulsing golden ✨ sparkle dot guiding Rotem to newly unwrapped Mailbox gifts. */
+function drawSparkleDot(ctx, x, y, time) {
+  const pulse = 0.85 + 0.25 * Math.sin(time * 5);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pulse, pulse);
+  fillCircle(ctx, 0, 0, 10, '#f0c86a');
+  fillCircle(ctx, 0, 0, 5, '#fff8dc');
+  ctx.restore();
+}
+
+/** A patch of the real wall, so a wallpaper pattern is chosen by looking at it. */
+function drawWallSwatch(ctx, control, color) {
+  ctx.save();
+  ctx.beginPath();
+  roundRect(ctx, control.x, control.y, control.w, control.h, 10);
+  ctx.clip();
+  ctx.fillStyle = color;
+  ctx.fillRect(control.x, control.y, control.w, control.h);
+  drawWallSample(ctx, color, control.wallStyle, control);
+  ctx.restore();
+
+  if (control.active) {
+    ctx.strokeStyle = COLORS.buttonActive;
+    ctx.lineWidth = 4;
+    roundRect(ctx, control.x, control.y, control.w, control.h, 10);
+    ctx.stroke();
   }
 }
 
@@ -1047,4 +1454,31 @@ function drawFitted(ctx, def, cx, baseY, maxW, maxH) {
   ctx.scale(fit, fit);
   drawItemArt(ctx, def, 0);
   ctx.restore();
+}
+
+/** Wordless 3-hanger wardrobe overlay: Everyday, Cozy Pajamas, Party. */
+function drawWardrobeOverlay(ctx, character, controls, time) {
+  ctx.fillStyle = 'rgba(18, 14, 24, 0.72)';
+  ctx.fillRect(0, 0, 1280, 720);
+  drawPanel(ctx, 220, 120, 840, 476, COLORS.panel, 24);
+  drawIcon(ctx, 'hanger', 266, 148, COLORS.inkDim, 0.75);
+
+  for (const control of controls) {
+    if (control.hanger !== undefined) {
+      fillRR(ctx, control.x, control.y, control.w, control.h, 18,
+        control.active ? COLORS.buttonActive : '#413945');
+      ctx.save();
+      ctx.beginPath();
+      roundRect(ctx, control.x + 8, control.y + 8, control.w - 16, control.h - 16, 12);
+      ctx.clip();
+      const preview = specForSlot(character, control.hanger);
+      const scale = (control.h - 42) / charHeight(preview);
+      ctx.translate(control.x + control.w / 2, control.y + control.h - 18);
+      ctx.scale(scale, scale);
+      drawCharacter(ctx, preview, time);
+      ctx.restore();
+    } else {
+      drawButton(ctx, control);
+    }
+  }
 }

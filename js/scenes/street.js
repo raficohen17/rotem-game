@@ -12,14 +12,17 @@
  */
 
 import { button, hitTest, drawButtons, drawTitle, COLORS, TOUCH } from '../ui/widgets.js';
-import { fillRR, fillCircle, shade, setPaperShadows } from '../render/shapes.js';
+import { fillRR, fillCircle, fillEllipse, strokeLine, shade, setPaperShadows } from '../render/shapes.js';
 import { drawIcon } from '../ui/icons.js';
 import { drawFront, drawPlot } from '../render/building.js';
 import { drawCharacter, charHeight, CHAR_H, CHAR_W } from '../render/character.js';
-import { createBuilding, MAX_BUILDINGS, FRONT_ROOM } from '../model/world.js';
+import { CLOTH_COLORS } from '../model/character.js';
+import { createBuilding, MAX_BUILDINGS, FRONT_ROOM, TIMES_OF_DAY } from '../model/world.js';
 import { planEntry, beginTrip, isWalking } from '../model/travel.js';
 import { ROOM_W } from '../render/room.js';
+import { hasLockedGifts } from '../model/unlocks.js';
 import { createExterior } from './exterior.js';
+import { createMailboxScene } from './mailbox.js';
 
 /** The street in its own coordinates, the way a room has its own. */
 export const STREET_W = 1200;
@@ -60,7 +63,27 @@ function toScreen(box) {
 }
 
 export function createStreet(game) {
-  const back = button('back', 1186, 24, TOUCH, TOUCH, { icon: 'home', round: true });
+  // Nudged to y=16 so top-right chrome keeps a 10px gap above Building 2's paint brush (y=98).
+  const back = button('back', 1186, 16, TOUCH, TOUCH, { icon: 'home', round: true });
+  const mute = () => button('mute', 1106, 16, TOUCH, TOUCH, {
+    icon: game.audio?.isMuted?.() ? 'soundOff' : 'soundOn',
+    round: true,
+  });
+  const rainBtn = () => button('rain', 1026, 16, TOUCH, TOUCH, {
+    icon: 'rain',
+    active: game.world.rain === true,
+    round: true,
+  });
+  const timeBtn = () => {
+    const tod = game.world.timeOfDay ?? 'day';
+    const icon = tod === 'night' ? 'moon' : tod === 'sunset' ? 'sunset' : 'sun';
+    return button('time', 946, 16, TOUCH, TOUCH, { icon, round: true });
+  };
+  const headerControls = () => [timeBtn(), rainBtn(), mute(), back];
+  // Clamped inside x <= 1256 and sitting below plotBox(2) (bottom=452) so it never overlaps buildings.
+  const mailboxBtn = () => (traveller
+    ? []
+    : [button('mailbox', 1182, PAVEMENT_Y + 2, TOUCH, TOUCH, {})]);
 
   /** The character picked up, waiting to be sent somewhere. */
   let traveller = null;
@@ -127,7 +150,7 @@ export function createStreet(game) {
   return {
     controls: [back],
 
-    allControls: () => [...plots(), ...brushes(), ...walkTargets(), back],
+    allControls: () => [...plots(), ...mailboxBtn(), ...brushes(), ...walkTargets(), ...headerControls()],
 
     onTap(x, y) {
       // Sending somebody somewhere beats opening what is underneath.
@@ -136,12 +159,14 @@ export function createStreet(game) {
         const legs = planEntry(badge.building.id, doorX(badge.index), FRONT_ROOM, ROOM_W / 2, ROOM_W);
         beginTrip(traveller, legs);
         traveller = null;
+        game.audio?.play('tap');
         game.persist();
         return;
       }
 
       const brush = hitTest(brushes(), x, y);
       if (brush) {
+        game.audio?.play('tap');
         game.setScene(createExterior(game, brush.building,
           () => game.setScene(createStreet(game))));
         return;
@@ -150,22 +175,46 @@ export function createStreet(game) {
       const person = personAt(x, y);
       if (person) {
         traveller = traveller === person ? null : person;
+        game.audio?.play('tap');
         return;
       }
       if (traveller) { traveller = null; return; }
 
-      const hit = hitTest([...plots(), back], x, y);
+      const hit = hitTest([...plots(), ...mailboxBtn(), ...headerControls()], x, y);
       if (!hit) return;
-      if (hit.id === 'back') { game.goMenu(); return; }
+      if (hit.id === 'mailbox') {
+        game.audio?.play('tap');
+        game.setScene(createMailboxScene(game, () => game.setScene(createStreet(game))));
+        return;
+      }
+      if (hit.id === 'time') {
+        const idx = TIMES_OF_DAY.indexOf(game.world.timeOfDay ?? 'day');
+        game.world.timeOfDay = TIMES_OF_DAY[(idx + 1) % TIMES_OF_DAY.length];
+        game.audio?.play('switch');
+        game.captureThumb();
+        game.persist();
+        return;
+      }
+      if (hit.id === 'rain') {
+        if (game.world.rain) delete game.world.rain;
+        else game.world.rain = true;
+        game.audio?.play('switch');
+        game.persist();
+        return;
+      }
+      if (hit.id === 'mute') { game.audio?.toggleMute?.(); return; }
+      if (hit.id === 'back') { game.audio?.play('tap'); game.goMenu(); return; }
 
       const [kind] = hit.id.split(':');
-      if (kind === 'build') { addBuilding(hit.index); return; }
-      if (kind === 'enter') game.openBuilding(hit.building);
+      if (kind === 'build') { game.audio?.play('drop'); addBuilding(hit.index); return; }
+      if (kind === 'enter') { game.audio?.play('tap'); game.openBuilding(hit.building); }
     },
 
     draw(ctx) {
-      drawSky(ctx);
-      drawRoad(ctx);
+      const tod = game.world.timeOfDay ?? 'day';
+      const rain = game.world.rain === true;
+      drawSky(ctx, tod, rain, game.time);
+      drawRoad(ctx, rain, game.time);
 
       for (let i = 0; i < MAX_BUILDINGS; i += 1) {
         const box = toScreen(plotBox(i));
@@ -173,7 +222,7 @@ export function createStreet(game) {
         if (building) drawFront(ctx, building, box);
         else drawPlot(ctx, box);
       }
-      drawStreetFurniture(ctx);
+      drawStreetFurniture(ctx, hasLockedGifts(game.unlocks), game.time);
 
       // Empty plots get a plus, drawn after the buildings so it is never behind
       // one, and only while there is somewhere to put another building.
@@ -194,37 +243,69 @@ export function createStreet(game) {
           facing: person.facing ?? 1,
           pose: 'stand',
         });
+        if (rain) {
+          drawUmbrella(ctx, CLOTH_COLORS[person.spec?.topColor ?? 0] ?? '#e0708a', charHeight(person.spec));
+        }
         ctx.restore();
+        if (rain && isWalking(person)) {
+          drawSplash(ctx, ORIGIN_X + person.x, WALK_Y, game.time);
+        }
         if (person === traveller) drawPickedUp(ctx, person);
       }
 
       setPaperShadows(true);
+      if (rain) drawStreetRain(ctx, game.time);
 
       drawTitle(ctx, game.world.name, 40, 66, 34);
       if (traveller) drawButtons(ctx, walkTargets());
-      drawButtons(ctx, [...brushes(), back]);
+      drawButtons(ctx, [...brushes(), ...headerControls()]);
     },
   };
 }
 
-function drawSky(ctx) {
+function drawSky(ctx, tod = 'day', rain = false, time = 0) {
   const sky = ctx.createLinearGradient(0, 0, 0, PAVEMENT_Y);
-  sky.addColorStop(0, '#2b3550');
-  sky.addColorStop(1, '#5c6d84');
+  if (tod === 'night') {
+    sky.addColorStop(0, '#18203c');
+    sky.addColorStop(1, '#364468');
+  } else if (tod === 'sunset') {
+    sky.addColorStop(0, '#6a4b74');
+    sky.addColorStop(0.55, '#d47c6a');
+    sky.addColorStop(1, '#f0ba78');
+  } else {
+    sky.addColorStop(0, rain ? '#58708a' : '#68a2d4');
+    sky.addColorStop(1, rain ? '#8fa4b8' : '#bddcf0');
+  }
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, 1280, PAVEMENT_Y);
 
-  // A few clouds, placed rather than random so the street looks the same each
-  // time she opens it.
+  if (tod === 'night') {
+    // Moon and gentle stars.
+    fillCircle(ctx, 820, 74, 24, '#f7e8c4');
+    fillCircle(ctx, 830, 68, 20, '#1e2746');
+    for (const [sx, sy, r] of [[150, 72, 2.5], [340, 52, 2], [520, 86, 2.8], [710, 44, 2.2], [900, 94, 2.4]]) {
+      const tw = 0.55 + Math.sin(time * 2 + sx) * 0.3;
+      ctx.save();
+      ctx.globalAlpha = tw;
+      fillCircle(ctx, sx, sy, r, '#f7e8c4');
+      ctx.restore();
+    }
+  } else if (!rain) {
+    // Cheerful sun (high at day, low warm orb at sunset).
+    const sy = tod === 'sunset' ? 148 : 82;
+    fillCircle(ctx, 790, sy, tod === 'sunset' ? 36 : 28, tod === 'sunset' ? '#f7c873' : '#f7dc7a');
+  }
+
   ctx.save();
-  ctx.globalAlpha = 0.16;
-  for (const [x, y, r] of [[210, 108, 34], [252, 118, 26], [900, 88, 30], [946, 98, 22]]) {
-    fillCircle(ctx, x, y, r, '#f6f1e8');
+  ctx.globalAlpha = rain ? 0.34 : 0.24;
+  const cloudColor = rain ? '#cdd6e0' : '#f6f1e8';
+  for (const [x, y, r] of [[210, 108, 34], [252, 118, 26], [620, 92, 30], [662, 102, 24]]) {
+    fillCircle(ctx, x, y, r, cloudColor);
   }
   ctx.restore();
 }
 
-function drawRoad(ctx) {
+function drawRoad(ctx, rain = false, time = 0) {
   // Pavement, kerb, road.
   ctx.fillStyle = '#b9b2a6';
   ctx.fillRect(0, PAVEMENT_Y, 1280, 88);
@@ -244,11 +325,69 @@ function drawRoad(ctx) {
   }
   ctx.restore();
 
+  if (rain) {
+    // Rippling puddles along the pavement.
+    ctx.save();
+    for (const [px, py, rx] of [[280, PAVEMENT_Y + 56, 36], [760, PAVEMENT_Y + 64, 42], [1080, PAVEMENT_Y + 54, 30]]) {
+      fillEllipse(ctx, px, py, rx, 7, 'rgba(130, 178, 212, 0.45)');
+      const ring = ((time * 24 + px) % rx);
+      ctx.strokeStyle = 'rgba(220, 240, 255, 0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(px, py, ring, ring * 0.2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // The centre line of the road.
   ctx.save();
   ctx.globalAlpha = 0.7;
   for (let x = 30; x < 1280; x += 140) {
     fillRR(ctx, x, 660, 76, 8, 4, '#e8dfc8');
+  }
+  ctx.restore();
+}
+
+/** A colourful cut-paper umbrella held over a character walking in the rain. */
+function drawUmbrella(ctx, color, height) {
+  const topY = -height - 34;
+  strokeLine(ctx, 22, -height * 0.45, 22, topY + 6, '#3f3a45', 5);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(22, topY + 18, 72, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  fillCircle(ctx, 22, topY - 56, 6, shade(color, 0.25));
+}
+
+function drawSplash(ctx, x, y, time) {
+  const r = 6 + ((time * 36) % 14);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(200, 232, 250, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 2, r, r * 0.3, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Lightweight clipped diagonal rain streaks (fixed pool, 16 FPS safe). */
+function drawStreetRain(ctx, time) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 1280, 720);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(220, 238, 252, 0.42)';
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 18; i += 1) {
+    const rx = ((i * 79 + time * 60) % 1280);
+    const ry = ((i * 53 + time * 260) % 700);
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx - 8, ry + 22);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -273,7 +412,7 @@ function drawPickedUp(ctx, person) {
  * says how to get in. Fixed rather than random, so the street she comes back to
  * is the street she left.
  */
-function drawStreetFurniture(ctx) {
+function drawStreetFurniture(ctx, hasGifts = false, time = 0) {
   const gaps = [];
   for (let i = 0; i < MAX_BUILDINGS - 1; i += 1) {
     const box = plotBox(i);
@@ -285,7 +424,7 @@ function drawStreetFurniture(ctx) {
   drawTree(ctx, gaps[0], PAVEMENT_Y + 34);
   drawLamp(ctx, gaps[1] ?? ends[1], PAVEMENT_Y + 34);
   drawBench(ctx, ends[0] + 40, PAVEMENT_Y + 62);
-  drawPostBox(ctx, ends[1] - 26, PAVEMENT_Y + 56);
+  drawPostBox(ctx, ends[1] - 26, PAVEMENT_Y + 68, hasGifts, time);
 }
 
 function drawTree(ctx, x, y) {
@@ -319,8 +458,18 @@ function drawBench(ctx, x, y) {
   for (const dx of [-38, 38]) fillRR(ctx, x + dx - 4, y - 22, 8, 24, 3, '#5b5266');
 }
 
-function drawPostBox(ctx, x, y) {
+function drawPostBox(ctx, x, y, hasGifts = false, time = 0) {
   fillRR(ctx, x - 16, y - 62, 32, 62, 6, '#b04a4a');
   fillRR(ctx, x - 18, y - 70, 36, 12, 6, shade('#b04a4a', -0.2));
   fillRR(ctx, x - 9, y - 50, 18, 5, 2, '#2f2b33');
+  if (hasGifts) {
+    // Raised bright flag + gentle golden shimmer inviting Rotem to tap for surprise parcels.
+    const pulse = 0.6 + 0.4 * Math.sin(time * 4);
+    fillRR(ctx, x + 16, y - 72, 4, 26, 2, '#f0e6d2');
+    fillRR(ctx, x + 16, y - 72, 16, 10, 3, '#e04f5f');
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    fillCircle(ctx, x + 22, y - 78, 5, '#f0c86a');
+    ctx.restore();
+  }
 }

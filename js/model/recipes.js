@@ -28,6 +28,7 @@ export const RECIPES = [
   // is really a decoration, which is worse than not having it.
   { needs: 'veg', in: 'pot', makes: 'soup', takes: 20 },
   { needs: 'egg', in: 'pot', makes: 'egg_boiled', takes: 15 },
+  { needs: 'dough', in: 'baking_tray', makes: 'cupcakes', takes: 16 },
 ];
 
 /** How hot a thing has to be standing on for anything to happen. */

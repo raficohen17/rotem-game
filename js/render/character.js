@@ -107,6 +107,10 @@ function isWorthDetail(ctx, scale) {
 
 /** Whether this character has her hand up. Set per draw, like POSE. */
 let HAND_UP = false;
+/** Expressive gesture pose ('wave'|'hug'|'cheer'|'hold'|'yawn'|null). */
+let GESTURE = null;
+/** Current animation clock, used by active gestures. */
+let CLOCK = 0;
 
 /**
  * The same figure, sitting.
@@ -238,6 +242,8 @@ export function drawCharacter(ctx, rawSpec, time = 0, motion = null) {
   const headScale = HEAD_SCALE * size.scale * size.head;
   POSE = motion?.pose === 'sit' ? 'sit' : 'stand';
   HAND_UP = motion?.handUp === true;
+  GESTURE = motion?.gesture ?? null;
+  CLOCK = time;
   if (POSE === 'sit') B = seated(B, motion.seatY ?? DEFAULT_SEAT);
   const skin = SKIN_TONES[spec.skin];
   const hairColor = HAIR_COLORS[spec.hairColor];
@@ -282,8 +288,9 @@ export function drawCharacter(ctx, rawSpec, time = 0, motion = null) {
   };
 
   ctx.save();
-  // A little bob on each step, and she faces the way she is going.
-  ctx.translate(0, walking ? -Math.abs(stride) * 3 : breath * 1.5);
+  // A little bob on each step, a cheerful hop when cheering, and she faces her direction.
+  const hop = GESTURE === 'cheer' ? -Math.abs(Math.sin(time * 8)) * 9 : 0;
+  ctx.translate(0, (walking ? -Math.abs(stride) * 3 : breath * 1.5) + hop);
   if (motion?.facing === -1) ctx.scale(-1, 1);
 
   // Each group is its own sheet of paper, so the character reads as a stack of
@@ -404,11 +411,18 @@ function drawTorso(ctx, skin) {
  */
 function armAngle(sway, side) {
   if (HAND_UP && side === 1) return Math.PI * 0.93;
+  if (GESTURE === 'wave' && side === 1) return -(Math.PI * 0.84 + Math.sin(CLOCK * 11) * 0.18);
+  if (GESTURE === 'cheer') return -side * (Math.PI * 0.86 + Math.sin(CLOCK * 9 + side) * 0.12);
+  if (GESTURE === 'hug') return side * 0.52;
+  if (GESTURE === 'hold') return side * 0.36;
+  if (GESTURE === 'yawn' && side === 1) return -Math.PI * 0.78;
   return sway * 0.05 * side;
 }
 
 function drawArms(ctx, skin, sway) {
   for (const side of [-1, 1]) {
+    // Rounded shoulder bridge so sleeveless tops never show a dark armpit slit.
+    fillCircle(ctx, side * (B.shoulderW + 1), B.shoulderY + 2, B.armW * 0.58, skin);
     ctx.save();
     ctx.translate(B.armX * side, B.shoulderY);
     ctx.rotate(armAngle(sway, side));
@@ -1311,7 +1325,7 @@ function garmentPath(ctx, options = {}) {
   const neck = options.neck ?? 0.42;
   const sw = B.shoulderW + (options.shoulder ?? 6);
   const ww = B.waistW + 4;
-  const hw = B.hipW + 5;
+  const hw = B.hipW + 7;
   const waist = Math.max(top + 22, Math.min(B.waistY, bottom - 12));
 
   /*
@@ -1543,8 +1557,8 @@ function drawTop(ctx, style, color, sway) {
         }
       }, knit);
 
-      // A rolled collar, so the neck of a jumper is not a raw edge.
-      fillRR(ctx, -B.shoulderW * 0.42, top - 8, B.shoulderW * 0.84, 15, 7,
+      // A rolled collar nestled cleanly into the neckline, with no skin slit.
+      fillRR(ctx, -B.shoulderW * 0.44, top - 6, B.shoulderW * 0.88, 23, 8,
         shade(color, -0.1));
       break;
     }

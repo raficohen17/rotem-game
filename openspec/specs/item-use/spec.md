@@ -102,6 +102,7 @@ them, so sending someone to bed there MUST NOT require zooming in first.
 - **WHEN** a character is picked up in the cutaway house and something she can
   use is within reach
 - **THEN** an action button is offered without leaving that view
+- **AND** tapping an instant action (`eat` or `drink`) consumes one portion or sip via `actOnce` without leaving the character stuck occupying the item
 
 #### Scenario: The walk buttons still work
 - **WHEN** a character is picked up in the cutaway house

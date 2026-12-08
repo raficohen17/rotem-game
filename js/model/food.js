@@ -32,9 +32,11 @@ export const FOODS = {
   egg: { portions: 1, catEats: false, raw: true },
   steak_raw: { portions: 3, catEats: true, raw: true },
   veg: { portions: 2, catEats: false, raw: true },
+  dough: { portions: 1, catEats: false, raw: true },
 
   soup: { portions: 3, catEats: false },
   egg_boiled: { portions: 1, catEats: false },
+  cupcakes: { portions: 3, catEats: false },
 };
 
 /** Whether this needs cooking before anybody will eat it. */
@@ -180,7 +182,7 @@ export function isPutAway(item) {
  * would make cooking one pointless in exactly the way taking one from the
  * drawer did.
  */
-export const FRIDGE_STOCK = ['egg', 'veg', 'steak_raw', 'cake'];
+export const FRIDGE_STOCK = ['egg', 'veg', 'steak_raw', 'cake', 'dough'];
 
 /** How many things a new fridge holds. */
 export const STOCK_MIN = 2;

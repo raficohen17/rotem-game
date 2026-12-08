@@ -23,6 +23,12 @@ export const MAX_WORLDS = 10;
 export const UNLOCKS_KEY = 'rotem.unlocks';
 
 /**
+ * Newly unwrapped Mailbox gifts not yet dragged into a room (sparkles in the
+ * drawer). Kept in its own key so `rotem.unlocks` stays a plain string[] forever.
+ */
+export const UNSEEN_KEY = 'rotem.unseen';
+
+/**
  * @param {{getItem(k: string): string|null, setItem(k: string, v: string): void}} backend
  */
 export function createStore(backend) {
@@ -86,6 +92,30 @@ export function createUnlockStore(backend) {
     save(unlocked) {
       try {
         backend.setItem(UNLOCKS_KEY, JSON.stringify(cleanUnlocks(unlocked)));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+export function createUnseenStore(backend) {
+  return {
+    load() {
+      try {
+        const raw = backend.getItem(UNSEEN_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? [...new Set(parsed.filter((s) => typeof s === 'string'))] : [];
+      } catch {
+        return [];
+      }
+    },
+    save(list) {
+      try {
+        const clean = Array.isArray(list) ? [...new Set(list.filter((s) => typeof s === 'string'))] : [];
+        backend.setItem(UNSEEN_KEY, JSON.stringify(clean));
         return true;
       } catch {
         return false;

@@ -19,6 +19,7 @@
 import { beginWalk, routeBetween } from './travel.js';
 import { catEats, hasFoodLeft, biteFrom } from './food.js';
 import { catWouldDrink, sipFrom } from './drink.js';
+import { kickBall } from './physics.js';
 
 
 
@@ -158,7 +159,7 @@ export function isDue(cat, now) {
  * @param {object[]} items the items in the cat's room
  * @param {() => number} random injected, so a test can decide what it picks
  */
-export function chooseSpot(items, lookup, random = Math.random, alreadyDecided = false) {
+export function chooseSpot(items, lookup, random = Math.random, alreadyDecided = false, context = null) {
   if (!alreadyDecided && random() < STAY_CHANCE) return null;
 
   const perches = [];
@@ -167,12 +168,15 @@ export function chooseSpot(items, lookup, random = Math.random, alreadyDecided =
     const def = lookup(item.item);
     if (!def) continue;
     const height = (item.h ?? def.h) * (item.scale ?? 1);
-    perches.push({
+    const spot = {
       item,
       x: item.x,
       y: item.y - height * perchLevel(item.item),
       pose: CURL_ON.has(item.item) ? 'curl' : 'sit',
-    });
+    };
+    // Bedtime Cat Snuggle: at Night, give 3x weight to beds/sofas occupied by a character.
+    const weight = context?.timeOfDay === 'night' && context?.occupiedUids?.has(item.uid) ? 3 : 1;
+    for (let w = 0; w < weight; w += 1) perches.push(spot);
   }
 
   if (!perches.length) return null;
@@ -199,7 +203,7 @@ export function chooseRoom(from, rooms, random = Math.random) {
  *
  * @param {object} world optional — the rooms and the floor, so it can wander
  */
-export function stepCat(cat, items, lookup, now, random = Math.random, world = null) {
+export function stepCat(cat, items, lookup, now, random = Math.random, world = null, context = null) {
   if (!isDue(cat, now)) return false;
   // Already on its way somewhere; let it get there before it thinks again.
   if (cat.walk) return false;
@@ -223,6 +227,17 @@ export function stepCat(cat, items, lookup, now, random = Math.random, world = n
     return true;
   }
 
+  // A yarn ball on the floor is irresistible to bat around!
+  const yarn = items.find((i) => i.inside === undefined && i.item === 'yarn_ball');
+  if (yarn && random() < 0.35) {
+    cat.x = yarn.x;
+    cat.y = yarn.y;
+    cat.pose = 'stand';
+    delete cat.on;
+    kickBall(yarn, random() < 0.5 ? -1 : 1, 280);
+    return true;
+  }
+
   // Off to another room, now and then.
   if (world && random() < WANDER_CHANCE) {
     const room = chooseRoom(cat.room, world.rooms, random);
@@ -233,7 +248,7 @@ export function stepCat(cat, items, lookup, now, random = Math.random, world = n
     }
   }
 
-  const spot = chooseSpot(items, lookup, random, true);
+  const spot = chooseSpot(items, lookup, random, true, context);
   if (!spot) return true;
 
   cat.x = spot.x;

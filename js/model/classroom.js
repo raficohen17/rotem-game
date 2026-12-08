@@ -10,7 +10,8 @@
  */
 
 import { useFor, beginUse, stopUsing, isUsing, ACTIONS } from './using.js';
-import { isPutAway } from './food.js';
+import { isPutAway, isEdible } from './food.js';
+import { beginWalk } from './travel.js';
 
 /** Everything in a room that somebody could sit on. */
 export function seatsIn(items) {
@@ -81,4 +82,68 @@ export function isClassSeated(characters, items) {
   const standing = characters.filter((c) => !isUsing(c)).length;
   // Everybody who could be sitting is sitting.
   return standing === 0 || free <= 0;
+}
+
+/**
+ * When someone starts writing at the whiteboard, up to `max` seated students
+ * spontaneously put their hands up.
+ */
+export function promptHands(characters, writerUid = null, max = 2) {
+  let raised = 0;
+  for (const c of seated(characters)) {
+    if (c.uid === writerUid || c.hand) continue;
+    c.hand = true;
+    raised += 1;
+    if (raised >= max) break;
+  }
+  return raised;
+}
+
+/** Actions that Mealtime Gather respects and never interrupts. */
+const PROTECTED_USES = new Set(['sleep', 'shower', 'bathe']);
+
+/** Whether a dining table currently has any edible food resting on or right above it. */
+export function tableHasFood(table, items, lookup) {
+  if (!table || table.item !== 'table_dining') return false;
+  const def = lookup?.(table.item);
+  const halfW = ((table.w ?? def?.w ?? 300) * (table.scale ?? 1)) / 2 + 24;
+  return (items ?? []).some((item) => (
+    item !== table
+    && !isPutAway(item)
+    && isEdible(item)
+    && Math.abs(item.x - table.x) <= halfW
+    && item.y <= table.y + 20
+  ));
+}
+
+/**
+ * Calls free characters in the building to gather around a meal table.
+ * Never wakes sleepers or interrupts baths/showers, and assigns distinct seats
+ * or spaced offsets so arriving dolls never stack on one pixel.
+ */
+export function gatherForMeal(characters, table, roomId, roomItems, roomWidth) {
+  const freeSeats = seatsIn(roomItems).filter((seat) => (
+    !characters.some((c) => c.room === roomId && c.using?.uid === seat.uid)
+  ));
+  let called = 0;
+  let spotIndex = 0;
+
+  for (const c of characters) {
+    if (c.walk) continue;
+    if (c.using && PROTECTED_USES.has(c.using.action)) continue;
+    if (c.using) stopUsing(c);
+
+    if (freeSeats.length) {
+      const seat = freeSeats.shift();
+      beginWalk(c, roomId, seat.x, roomWidth, { kind: 'use', uid: seat.uid, suppressWave: true });
+    } else {
+      const side = spotIndex % 2 === 0 ? -1 : 1;
+      const ring = Math.floor(spotIndex / 2) + 1;
+      const targetX = Math.max(90, Math.min(roomWidth - 90, table.x + side * (75 + ring * 55)));
+      spotIndex += 1;
+      beginWalk(c, roomId, targetX, roomWidth, { kind: 'room', room: roomId, suppressWave: true });
+    }
+    called += 1;
+  }
+  return called;
 }

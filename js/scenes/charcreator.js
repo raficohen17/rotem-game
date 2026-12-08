@@ -74,8 +74,8 @@ export function swatchRow(count) {
   };
 }
 
-/** The box the look cards are dealt into. */
-const LOOK_BOX = { right: 1264, bottom: 700, gap: 10, maxH: 220 };
+/** The box the look cards are dealt into (inside the x=620..1256 panel). */
+const LOOK_BOX = { right: 1244, bottom: 700, gap: 10, maxH: 220 };
 
 /**
  * Lays the looks out to fit however many there are.
@@ -161,6 +161,8 @@ export function createCharacterCreator(game, onDone, onCancel, initialSpec = nul
         game.setUnlocks(after);
         spec = { ...spec, [lock.key]: lock.index };
         partIndex = TABS.findIndex((t) => t.key === lock.key);
+        game.audio?.play('unlockHarp');
+        game.juice?.burst(384, 340, game.time, 'confetti', null);
         closeCode();
       },
     });
@@ -291,6 +293,7 @@ export function createCharacterCreator(game, onDone, onCancel, initialSpec = nul
       }
 
       drawButtons(ctx, [...swatchControls(), cancel, done]);
+      game.juice?.drawBursts?.(ctx, game.time, null);
     },
   };
 }

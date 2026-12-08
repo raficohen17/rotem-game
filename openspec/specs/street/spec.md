@@ -105,3 +105,13 @@ somewhere rather than nothing.
 - **WHEN** somebody walks along the pavement
 - **THEN** the street furniture never sits on top of a door or a person
 
+### Requirement: Time of day and rain are controlled independently
+The Street and Cutaway House SHALL provide two separate `72×72` controls at
+`y = 16`: Time (`day → sunset → night`) and Rain (`clear ↔ rain`). During rain,
+characters on the street SHALL carry colourful cut-paper umbrellas over rippling
+puddles, and Menu shelf street thumbnails SHALL reflect `world.timeOfDay`.
+
+
+
+### Requirement: Interactive Street Mailbox for surprise gift parcels
+The street postbox SHALL be a `72×72` touch target clamped inside `x <= 1256` with an animated red flag raised whenever any Mailbox gift remains locked. Tapping it SHALL open the Mystery Parcels scene (`js/scenes/mailbox.js`) with wrapped surprise parcels and a shared 6-letter code field.

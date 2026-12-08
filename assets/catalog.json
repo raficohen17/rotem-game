@@ -843,6 +843,124 @@
         "#3f9e5b",
         "#e0891e"
       ]
+    },
+    {
+      "id": "baking_tray",
+      "cat": "kitchen",
+      "w": 112,
+      "h": 26,
+      "colors": [
+        "#6f6a74",
+        "#8a8490"
+      ]
+    },
+    {
+      "id": "dough",
+      "cat": "food",
+      "w": 76,
+      "h": 48,
+      "colors": [
+        "#efe0bd",
+        "#e5cfa2"
+      ]
+    },
+    {
+      "id": "cupcakes",
+      "cat": "food",
+      "w": 110,
+      "h": 64,
+      "colors": [
+        "#e0708a",
+        "#c98ad0",
+        "#6fa8dc"
+      ],
+      "made": true
+    },
+    {
+      "id": "yarn_ball",
+      "cat": "pet",
+      "w": 56,
+      "h": 52,
+      "colors": [
+        "#e0708a",
+        "#6fa8dc",
+        "#f0c86a",
+        "#c98ad0"
+      ]
+    },
+    {
+      "id": "cash_register",
+      "cat": "store",
+      "w": 120,
+      "h": 96,
+      "colors": [
+        "#5fc4bd",
+        "#e0708a",
+        "#d9a24e"
+      ]
+    },
+    {
+      "id": "shopping_bag",
+      "cat": "store",
+      "w": 72,
+      "h": 86,
+      "colors": [
+        "#e0708a",
+        "#6fa8dc",
+        "#7d9e62",
+        "#d9a24e"
+      ]
+    },
+    {
+      "id": "fairy_lights",
+      "cat": "decor",
+      "w": 240,
+      "h": 74,
+      "surface": "wall",
+      "lockedGift": true,
+      "colors": [
+        "#f0c86a",
+        "#f2a2ba",
+        "#a8d4f0"
+      ]
+    },
+    {
+      "id": "disco_ball",
+      "cat": "decor",
+      "w": 96,
+      "h": 120,
+      "surface": "wall",
+      "lockedGift": true,
+      "colors": [
+        "#d6dce6",
+        "#f0d4e2",
+        "#f0e2b4"
+      ]
+    },
+    {
+      "id": "unicorn_plush",
+      "cat": "decor",
+      "w": 98,
+      "h": 118,
+      "lockedGift": true,
+      "colors": [
+        "#f6f1e8",
+        "#f7cddb",
+        "#dfd8f0"
+      ]
+    },
+    {
+      "id": "birthday_banner",
+      "cat": "decor",
+      "w": 260,
+      "h": 72,
+      "surface": "wall",
+      "lockedGift": true,
+      "colors": [
+        "#e0708a",
+        "#6fa8dc",
+        "#f0c86a"
+      ]
     }
   ]
 }

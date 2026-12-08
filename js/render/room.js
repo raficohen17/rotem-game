@@ -15,12 +15,14 @@ import {
   resolveUse, carriedItems, isOn, switchFor, isEating, handIsUp, SIT_BEHIND, CHEW_TIME,
 } from '../model/using.js';
 import { utensils, isOverHeat, cookingProgress } from '../model/recipes.js';
-import { drawCharacter, CHAR_H } from './character.js';
+import { drawCharacter, CHAR_H, charHeight } from './character.js';
 import { drawCat } from './cat.js';
+import { drawIcon } from '../ui/icons.js';
+import { activeEmote, activeGesture } from '../model/moods.js';
 import { drawOrder } from '../model/geometry.js';
 import {
   shade, deepen, fillRR, fillEllipse, fillCircle, fillPoly, roundRect, strokeLine,
-  setPaperShadows, paperShadows, shadowsOn, worthStroking,
+  setPaperShadows, paperShadows, shadowsOn, worthStroking, worthDrawing,
 } from './shapes.js';
 import { litFill } from './materials.js';
 import { partitionSide } from '../model/travel.js';
@@ -43,13 +45,34 @@ export const FLOOR_BAND = { top: FLOOR_Y + 10, bottom: ROOM_H - 10 };
  * and floorboards that shorten toward the back — the cheapest depth cue there
  * is, and the one that stops the floor reading as a stripe of colour.
  */
-export function drawRoomShell(ctx, room) {
+export function drawRoomShell(ctx, room, context = {}) {
   const skirtH = 22;
   const skirtY = FLOOR_Y - skirtH;
 
   // Wall, brightest at the top where the light comes from.
-  ctx.fillStyle = litFill(ctx, 0, FLOOR_Y, room.wall, 0.1);
-  ctx.fillRect(0, 0, ROOM_W, FLOOR_Y);
+  // Backyard Sky-Blue walls dynamically shift with Sunset and Night.
+  const tod = context?.timeOfDay ?? 'day';
+  if (room.wall === '#a9cfe8' && tod === 'night') {
+    const g = ctx.createLinearGradient(0, 0, 0, FLOOR_Y);
+    g.addColorStop(0, '#1e284a');
+    g.addColorStop(1, '#374772');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, ROOM_W, FLOOR_Y);
+    for (const [sx, sy, r] of [[140, 62, 3], [340, 96, 2.4], [580, 48, 3.2], [820, 84, 2.5], [1040, 56, 3]]) {
+      fillCircle(ctx, sx, sy, r, '#f7e8c4');
+    }
+  } else if (room.wall === '#a9cfe8' && tod === 'sunset') {
+    const g = ctx.createLinearGradient(0, 0, 0, FLOOR_Y);
+    g.addColorStop(0, '#7c5c82');
+    g.addColorStop(0.55, '#d88872');
+    g.addColorStop(1, '#f0be82');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, ROOM_W, FLOOR_Y);
+  } else {
+    ctx.fillStyle = litFill(ctx, 0, FLOOR_Y, room.wall, 0.1);
+    ctx.fillRect(0, 0, ROOM_W, FLOOR_Y);
+  }
+  drawWallPattern(ctx, room.wall, room.wallStyle ?? 'plain');
 
   // Floor, with boards running away from the viewer.
   ctx.fillStyle = litFill(ctx, FLOOR_Y, ROOM_H - FLOOR_Y, room.floor, 0.08);
@@ -180,6 +203,153 @@ function drawOpenings(ctx, room) {
 export function drawFloorSample(ctx, color, style, area) {
   drawFloorPattern(ctx, color, style, area);
 }
+
+/** A patch of wallpaper for the pattern chips in the Wall Paint drawer. */
+export function drawWallSample(ctx, color, style, area) {
+  drawWallPattern(ctx, color, style, area);
+}
+
+const WALL_AREA = { x: 0, y: 0, w: ROOM_W, h: FLOOR_Y - 22 };
+
+/**
+ * Cut-paper wallpaper patterns, subtle enough to sit behind furniture and
+ * gated by worthStroking/worthDrawing so cutaway frames stay fast and crisp.
+ */
+function drawWallPattern(ctx, color, style, area = WALL_AREA) {
+  if (!style || style === 'plain') return;
+  const isChip = area !== WALL_AREA;
+  if (!isChip && !worthStroking(ctx, WALL_WEIGHT[style] ?? 2)) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(area.x, area.y, area.w, area.h);
+  ctx.clip();
+
+  const painter = WALL_PAINTERS[style];
+  if (painter) painter(ctx, color, area, isChip);
+  ctx.restore();
+}
+
+const WALL_WEIGHT = {
+  stripes: 2.2, dots: 2.2, stars: 2.4, wainscot: 2.4, brick: 2,
+};
+
+function drawWallStripes(ctx, color, area, isChip) {
+  const step = isChip ? area.w / 6 : 64;
+  ctx.fillStyle = shade(color, -0.07);
+  for (let x = area.x; x < area.x + area.w; x += step * 2) {
+    ctx.fillRect(x, area.y, step, area.h);
+  }
+}
+
+function drawWallDots(ctx, color, area, isChip) {
+  const step = isChip ? 18 : 68;
+  const r = isChip ? 3 : 6.5;
+  if (!isChip && !worthDrawing(ctx, r * 2, 4)) return;
+  const tint = shade(color, -0.14);
+  ctx.globalAlpha = 0.55;
+  let row = 0;
+  for (let y = area.y + step * 0.45; y < area.y + area.h; y += step) {
+    const off = (row % 2) * (step / 2);
+    for (let x = area.x + off + step * 0.35; x < area.x + area.w; x += step) {
+      fillCircle(ctx, x, y, r, tint);
+    }
+    row += 1;
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawStar(ctx, cx, cy, outer, inner, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const angle = (i * Math.PI) / 5 - Math.PI / 2;
+    const rad = i % 2 === 0 ? outer : inner;
+    const px = cx + Math.cos(angle) * rad;
+    const py = cy + Math.sin(angle) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawWallStars(ctx, color, area, isChip) {
+  const step = isChip ? 24 : 96;
+  const outer = isChip ? 5 : 11;
+  if (!isChip && !worthDrawing(ctx, outer * 2, 5)) return;
+  const tint = shade(color, 0.28);
+  const shadow = shade(color, -0.14);
+  let row = 0;
+  for (let y = area.y + step * 0.45; y < area.y + area.h; y += step) {
+    const off = (row % 2) * (step / 2);
+    for (let x = area.x + off + step * 0.4; x < area.x + area.w; x += step) {
+      ctx.globalAlpha = 0.45;
+      drawStar(ctx, x + 1, y + 1.5, outer, outer * 0.45, shadow);
+      ctx.globalAlpha = 0.72;
+      drawStar(ctx, x, y, outer, outer * 0.45, tint);
+    }
+    row += 1;
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawWallWainscot(ctx, color, area, isChip) {
+  const railY = area.y + area.h * 0.56;
+  const lowerH = area.y + area.h - railY;
+  // Painted lower wood panelling with chair rail lip.
+  ctx.fillStyle = shade(color, -0.1);
+  ctx.fillRect(area.x, railY, area.w, lowerH);
+  ctx.fillStyle = shade(color, 0.22);
+  ctx.fillRect(area.x, railY - (isChip ? 2 : 5), area.w, isChip ? 3 : 7);
+  ctx.fillStyle = shade(color, -0.24);
+  ctx.fillRect(area.x, railY + (isChip ? 1 : 2), area.w, isChip ? 1.5 : 3);
+
+  const count = isChip ? 3 : 8;
+  const panelW = area.w / count;
+  const pad = isChip ? 4 : 16;
+  ctx.strokeStyle = shade(color, -0.22);
+  ctx.lineWidth = isChip ? 1.5 : 2.5;
+  for (let i = 0; i < count; i += 1) {
+    const px = area.x + i * panelW + pad;
+    const py = railY + (isChip ? 6 : 16);
+    const pw = panelW - pad * 2;
+    const ph = lowerH - (isChip ? 10 : 28);
+    if (pw > 2 && ph > 2) ctx.strokeRect(px, py, pw, ph);
+  }
+}
+
+function drawWallBrick(ctx, color, area, isChip) {
+  const rows = isChip ? 4 : 9;
+  const rowH = area.h / rows;
+  const brickW = isChip ? area.w / 3 : 96;
+  ctx.strokeStyle = shade(color, -0.18);
+  ctx.lineWidth = isChip ? 1.5 : 2.2;
+  ctx.globalAlpha = 0.55;
+  for (let r = 0; r < rows; r += 1) {
+    const y = area.y + r * rowH;
+    ctx.beginPath();
+    ctx.moveTo(area.x, y);
+    ctx.lineTo(area.x + area.w, y);
+    ctx.stroke();
+    const off = (r % 2) * (brickW / 2);
+    for (let x = area.x + off; x < area.x + area.w; x += brickW) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + rowH);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+const WALL_PAINTERS = {
+  stripes: drawWallStripes,
+  dots: drawWallDots,
+  stars: drawWallStars,
+  wainscot: drawWallWainscot,
+  brick: drawWallBrick,
+};
 
 /**
  * The floor surface.
@@ -469,7 +639,7 @@ export function roomContents(room, characters, catalog, cats = []) {
  * @param {object[]} characters those standing in this room
  * @param {object|null} selected highlighted with a halo
  */
-export function drawRoomContents(ctx, room, characters, catalog, time, selected = null, cats = []) {
+export function drawRoomContents(ctx, room, characters, catalog, time, selected = null, cats = [], juice = null) {
   /*
    * Whether each kind of thing is worth a soft shadow here.
    *
@@ -481,6 +651,7 @@ export function drawRoomContents(ctx, room, characters, catalog, time, selected 
   const itemShadows = allowed && shadowsOn.items;
   const peopleShadows = allowed && shadowsOn.people;
   const carried = carriedItems(characters);
+  const discoOn = (room.items ?? []).some((i) => i.item === 'disco_ball' && isOn(i));
   // Whoever is mid-mouthful, and what they are holding.
   const eatenBy = new Map();
   for (const c of characters) {
@@ -489,10 +660,12 @@ export function drawRoomContents(ctx, room, characters, catalog, time, selected 
 
   for (const entry of roomContents(room, characters, catalog, cats)) {
     if (entry.kind === 'cat') {
+      const purring = Boolean(entry.placed.purrUntil) && time < entry.placed.purrUntil;
       ctx.save();
       ctx.translate(entry.placed.x, entry.placed.y);
-      drawCat(ctx, entry.placed.spec, time, entry.placed.pose);
+      drawCat(ctx, entry.placed.spec, time, entry.placed.pose, purring);
       ctx.restore();
+      if (purring) drawEmote(ctx, entry.placed.x, Math.max(36, entry.placed.y - 72), 'hearts', time);
       continue;
     }
 
@@ -527,8 +700,23 @@ export function drawRoomContents(ctx, room, characters, catalog, time, selected 
         continue;
       }
       const def = catalog.get(entry.placed.item);
-      if (def) drawItem(ctx, entry.placed, def);
+      if (def) {
+        const pop = juice?.scaleFor?.(entry.placed.uid, time);
+        const bobY = entry.placed.item === 'balloons' ? Math.sin(time * 1.8 + entry.placed.x) * 5 : 0;
+        if (pop || bobY) {
+          ctx.save();
+          ctx.translate(entry.placed.x, entry.placed.y + bobY);
+          if (pop) ctx.scale(pop.sx, pop.sy);
+          ctx.translate(-entry.placed.x, -entry.placed.y);
+          drawItem(ctx, entry.placed, def);
+          ctx.restore();
+        } else {
+          drawItem(ctx, entry.placed, def);
+        }
+      }
+      if (def && entry.placed.item === 'fish_tank') drawFishLife(ctx, entry.placed, def, time);
       if (def && isOn(entry.placed)) drawSwitchedOn(ctx, entry.placed, def, time);
+      if (def && entry.placed.candles === true) drawCakeCandles(ctx, entry.placed, def, time);
       const biter = eatenBy.get(entry.placed.uid);
       if (def && biter) drawBiting(ctx, entry.placed, def, time, biter.eating.until, biter.eating.drink);
     } else {
@@ -544,6 +732,20 @@ export function drawRoomContents(ctx, room, characters, catalog, time, selected 
 
       ctx.save();
       ctx.translate(entry.placed.x, entry.placed.y);
+      if (doing?.item?.item === 'swing' && host) {
+        // Gentle pendulum motion about the top crossbar while seated on a swing.
+        const pivotY = -(host.h * doing.item.scale);
+        ctx.translate(0, pivotY);
+        ctx.rotate(Math.sin(time * 2.6) * 0.18);
+        ctx.translate(0, -pivotY);
+      } else if (doing?.item?.item === 'slide' && host) {
+        // Playful repeating slide-down motion along the chute.
+        const phase = (time * 0.55) % 1;
+        const slideT = phase < 0.72 ? phase / 0.72 : 1;
+        const w = host.w * doing.item.scale;
+        const h = host.h * doing.item.scale;
+        ctx.translate(slideT * w * 0.28, slideT * h * 0.42);
+      }
       if (doing?.pose === 'lie') {
         // Lying is the standing figure turned on its side and laid on the
         // mattress, which needs no new joints at all. Turning about her feet
@@ -558,6 +760,9 @@ export function drawRoomContents(ctx, room, characters, catalog, time, selected 
         ctx.rotate(-Math.PI / 2);
         ctx.scale(fit, fit);
       }
+      const gesture = activeGesture(entry.placed, time)
+        ?? doing?.gesture
+        ?? (discoOn && !doing && !entry.placed.walk ? 'cheer' : null);
       drawCharacter(ctx, entry.placed.spec, time, {
         walking: Boolean(entry.placed.walk),
         facing: entry.placed.facing ?? 1,
@@ -565,8 +770,10 @@ export function drawRoomContents(ctx, room, characters, catalog, time, selected 
         seatY,
         asleep: doing?.asleep === true,
         handUp: handIsUp(entry.placed),
+        gesture,
       });
       if (doing?.action === 'read') drawReading(ctx, doing.item, host, time);
+      if (doing?.action === 'hold') drawHolding(ctx, doing.item, host, time);
       if (doing?.action === 'write') drawWriting(ctx, doing.item, room, time);
       ctx.restore();
       // The desk she is sitting at, drawn again over her: she is behind it.
@@ -576,9 +783,17 @@ export function drawRoomContents(ctx, room, characters, catalog, time, selected 
       }
       if (doing?.action === 'shower') drawShowerRunning(ctx, doing.item, time);
       if (doing?.action === 'bathe') drawBathWater(ctx, doing.item, host, time);
+      const emote = activeEmote(entry.placed, time) ?? (doing?.asleep ? 'zzz' : null);
+      if (emote) {
+        const topY = doing?.pose === 'lie'
+          ? entry.placed.y - (seatY ?? 90) - 46
+          : entry.placed.y - charHeight(entry.placed.spec) - 18;
+        drawEmote(ctx, entry.placed.x, Math.max(36, topY), emote, time);
+      }
     }
   }
   setPaperShadows(allowed);
+  juice?.drawBursts?.(ctx, time, room.id);
 }
 
 /**
@@ -603,6 +818,94 @@ function drawReading(ctx, item, def, time) {
   ctx.translate(0, -142);
   ctx.rotate(-0.04 + sway);
   drawBookOpen(ctx, item.design ?? {}, w * 0.6, h * 0.3);
+  ctx.restore();
+}
+
+/** A held prop (teddy, school bag, ball) carried in front of her hands. */
+function drawHolding(ctx, item, def, time) {
+  if (!def) return;
+  const sway = Math.sin(time * 1.6) * 0.04;
+  const fit = Math.min(0.7, 74 / Math.max(def.w, def.h));
+  ctx.save();
+  ctx.translate(0, -124);
+  ctx.rotate(sway);
+  ctx.scale(fit, fit);
+  drawItemArt(ctx, def, item.tint, item.design, item);
+  ctx.restore();
+}
+
+/** Flickering birthday candles on top of a whole cake. */
+function drawCakeCandles(ctx, cake, def, time) {
+  const w = (cake.w ?? def.w) * cake.scale;
+  const h = (cake.h ?? def.h) * cake.scale;
+  const top = cake.y - h * 0.88;
+  const colors = ['#e0708a', '#6fa8dc', '#f0c86a'];
+  for (let i = -1; i <= 1; i += 1) {
+    const cx = cake.x + i * (w * 0.22);
+    fillRR(ctx, cx - 3, top - 18, 6, 18, 2, colors[i + 1]);
+    const flick = Math.sin(time * 9 + i * 2.1) * 1.6;
+    ctx.fillStyle = '#f0a03c';
+    ctx.beginPath();
+    ctx.ellipse(cx + flick * 0.4, top - 24, 4, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    fillCircle(ctx, cx + flick * 0.3, top - 23, 2.2, '#fff2b0');
+  }
+}
+
+/**
+ * Bold macro emotes legible even at 43% cutaway scale on a phone.
+ * Supports: 'hearts', 'zzz', '!', 'stars', 'notes'.
+ */
+export function drawEmote(ctx, x, y, kind, time = 0) {
+  const bob = Math.sin(time * 3.5) * 4;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  if (kind === 'hearts') {
+    for (const [dx, dy, s] of [[-14, -4, 0.9], [14, -12, 0.72], [0, -20, 0.8]]) {
+      ctx.fillStyle = '#e0708a';
+      ctx.beginPath();
+      ctx.arc(dx - 4 * s, dy, 5 * s, 0, Math.PI * 2);
+      ctx.arc(dx + 4 * s, dy, 5 * s, 0, Math.PI * 2);
+      ctx.moveTo(dx - 8.5 * s, dy + 2 * s);
+      ctx.lineTo(dx, dy + 12 * s);
+      ctx.lineTo(dx + 8.5 * s, dy + 2 * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (kind === 'zzz') {
+    drawIcon(ctx, 'sleep', 0, -6, '#e8e2f5', 0.85);
+  } else if (kind === '!') {
+    fillCircle(ctx, 0, -8, 16, '#f0c86a');
+    fillRR(ctx, -3, -18, 6, 13, 3, '#2f2b33');
+    fillCircle(ctx, 0, 0, 3.2, '#2f2b33');
+  } else if (kind === 'notes') {
+    for (const [dx, dy] of [[-12, -4], [10, -12]]) {
+      fillCircle(ctx, dx, dy + 8, 5, '#6fa8dc');
+      strokeLine(ctx, dx + 4, dy + 8, dx + 4, dy - 8, '#6fa8dc', 3.4);
+      strokeLine(ctx, dx + 4, dy - 8, dx + 12, dy - 5, '#6fa8dc', 3.4);
+    }
+  } else {
+    // 'stars'
+    for (const [dx, dy, r] of [[-14, -6, 6], [14, -12, 5], [0, -20, 7]]) {
+      fillCircle(ctx, dx, dy, r, '#f0c86a');
+    }
+  }
+  ctx.restore();
+}
+
+/** Wordless cut-paper thought cloud, drawn at full crisp screen size. */
+export function drawThoughtCloud(ctx, box, icon, time = 0) {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2 + Math.sin(time * 2.4) * 2.5;
+  ctx.save();
+  fillCircle(ctx, cx - 12, cy + box.h * 0.42, 6, '#f6f1e8');
+  fillCircle(ctx, cx - 20, cy + box.h * 0.56, 3.5, '#f6f1e8');
+  fillRR(ctx, box.x + 2, cy - box.h / 2 + 2, box.w - 4, box.h - 4, box.h / 2, '#f6f1e8');
+  ctx.strokeStyle = '#d98a4e';
+  ctx.lineWidth = 3;
+  roundRect(ctx, box.x + 2, cy - box.h / 2 + 2, box.w - 4, box.h - 4, box.h / 2);
+  ctx.stroke();
+  drawIcon(ctx, icon, cx, cy, '#3f3a45', 0.9);
   ctx.restore();
 }
 
@@ -698,6 +1001,21 @@ function drawSwitchedOn(ctx, placed, def, time) {
 
   switch (switchFor(placed.item)) {
     case 'light': {
+      if (placed.item === 'fairy_lights') {
+        // Warm glowing bulbs along the fairy light curve.
+        const tints = ['rgba(255,228,140,0.65)', 'rgba(245,175,205,0.6)', 'rgba(170,220,250,0.6)'];
+        for (let i = 0; i < 7; i += 1) {
+          const t = (i + 0.5) / 7;
+          const bx = cx - w * 0.48 + t * w * 0.96;
+          const by = top + h * 0.18 + 4 * t * (1 - t) * (h * 0.34) + 8;
+          const pulse = 0.72 + Math.sin(time * 4 + i * 1.4) * 0.24;
+          ctx.save();
+          ctx.globalAlpha = pulse;
+          fillCircle(ctx, bx, by, 18, tints[i % tints.length]);
+          ctx.restore();
+        }
+        break;
+      }
       // A pool of light on the floor and a glow at the shade. The radius has a
       // floor of its own, or a small table lamp lights almost nothing.
       const reach = Math.max(200, h * 1.1);
@@ -711,18 +1029,44 @@ function drawSwitchedOn(ctx, placed, def, time) {
       ctx.fill();
       break;
     }
-    case 'watch': {
-      // Light added to the screen rather than laid over it. A pale rectangle
-      // on top washed the picture out, so a television that was on looked
-      // faded rather than lit.
-      const flicker = 0.28 + Math.sin(time * 7.3) * 0.07 + Math.sin(time * 3.1) * 0.05;
+    case 'party': {
+      // Spinning colourful disco beams across the room!
+      const colors = ['rgba(224,112,138,0.22)', 'rgba(111,168,220,0.22)', 'rgba(240,200,106,0.24)', 'rgba(201,138,208,0.22)'];
+      const oy = top + h * 0.62;
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.max(0.12, Math.min(0.45, flicker));
-      fillRR(ctx, cx - w * 0.36, top + h * 0.16, w * 0.72, h * 0.46, 4, '#9ec8e8');
+      for (let i = 0; i < 4; i += 1) {
+        const a = time * 1.2 + (i * Math.PI) / 2;
+        const dx = Math.cos(a) * 260;
+        const dy = Math.abs(Math.sin(a * 0.7)) * 220 + 90;
+        fillPoly(ctx, [cx, oy, cx + dx - 34, oy + dy, cx + dx + 34, oy + dy], colors[i]);
+      }
       ctx.restore();
+      break;
+    }
+    case 'ring': {
+      // Cash register drawer popped open with cheerful play coins!
+      fillRR(ctx, cx - w * 0.4, placed.y - h * 0.22, w * 0.8, h * 0.2, 4, '#4a4048');
+      for (const ox of [-20, -4, 12, 24]) {
+        fillCircle(ctx, cx + ox, placed.y - h * 0.16, 6, '#f0c86a');
+      }
+      break;
+    }
+    case 'watch': {
+      // Three switchable cut-paper TV shows plus soft screen glow.
+      const sx = cx - w * 0.36;
+      const sy = top + h * 0.16;
+      const sw = w * 0.72;
+      const sh = h * 0.46;
+      const ch = placed.channel ?? 0;
+      ctx.save();
+      ctx.beginPath();
+      roundRect(ctx, sx, sy, sw, sh, 4);
+      ctx.clip();
+      drawTvShow(ctx, sx, sy, sw, sh, ch, time);
+      ctx.restore();
+
       const spill = ctx.createRadialGradient(cx, top + h * 0.4, 6, cx, top + h * 0.4, w * 1.1);
-      spill.addColorStop(0, 'rgba(180, 220, 245, 0.22)');
+      spill.addColorStop(0, 'rgba(180, 220, 245, 0.24)');
       spill.addColorStop(1, 'rgba(180, 220, 245, 0)');
       ctx.fillStyle = spill;
       ctx.beginPath();
@@ -881,7 +1225,24 @@ function drawBathWater(ctx, item, def, time) {
  */
 function drawCooking(ctx, utensil, contents, room, time) {
   if (!isOverHeat(utensil, room.items, isOn)) return;
-  if (cookingProgress(utensil, contents) <= 0) return;
+  const progress = cookingProgress(utensil, contents);
+  if (progress <= 0) return;
+
+  // Oven baking: illuminate the stove's lower oven window with rising cupcakes!
+  if (utensil.item === 'baking_tray') {
+    const stove = room.items.find((i) => i.item === 'stove' && Math.abs(i.x - utensil.x) <= 90 && utensil.y <= i.y);
+    if (stove) {
+      ctx.save();
+      ctx.globalAlpha = 0.55 + Math.sin(time * 5) * 0.1;
+      fillRR(ctx, stove.x - 52, stove.y - 102, 104, 62, 6, '#f0a03c');
+      // Rising cupcake mounds inside the warm glowing oven glass.
+      const rise = 6 + progress * 14;
+      for (const ox of [-26, 0, 26]) {
+        fillEllipse(ctx, stove.x + ox, stove.y - 56 - rise * 0.4, 12, rise * 0.6, '#d98a4e');
+      }
+      ctx.restore();
+    }
+  }
 
   const top = contents.y - 26;
 
@@ -965,6 +1326,185 @@ function drawSelectionHalo(ctx, entry, catalog) {
   ctx.setLineDash([13, 9]);
   roundRect(ctx, x, y, bw, bh, 16);
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Warm twilight/sunset wash, window sky & rain streaks, and cheap radial light
+ * pools (zero shadowBlur so cutaway frames stay cool on mobile).
+ */
+export function drawRoomAtmosphere(ctx, room, catalog, time, context = {}) {
+  const tod = context?.timeOfDay ?? 'day';
+  const rain = context?.rain === true;
+
+  // Live window sky & rain streaks inside placed windows.
+  for (const item of room.items ?? []) {
+    if (item.item !== 'window') continue;
+    const def = catalog.get('window');
+    if (!def) continue;
+    const w = (item.w ?? def.w) * item.scale;
+    const h = (item.h ?? def.h) * item.scale;
+    const lx = item.x - w * 0.41;
+    const ly = item.y - h * 0.89;
+    const lw = w * 0.82;
+    const lh = h * 0.76;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(lx, ly, lw, lh);
+    ctx.clip();
+    if (tod === 'night') {
+      ctx.fillStyle = 'rgba(20, 30, 68, 0.78)';
+      ctx.fillRect(lx, ly, lw, lh);
+      fillCircle(ctx, lx + lw * 0.72, ly + lh * 0.28, 8, '#f7e8c4');
+      fillCircle(ctx, lx + lw * 0.26, ly + lh * 0.24, 2.2, '#f7e8c4');
+      fillCircle(ctx, lx + lw * 0.44, ly + lh * 0.42, 1.8, '#f7e8c4');
+    } else if (tod === 'sunset') {
+      ctx.fillStyle = 'rgba(228, 134, 90, 0.42)';
+      ctx.fillRect(lx, ly, lw, lh);
+    }
+    if (rain) {
+      ctx.strokeStyle = 'rgba(220, 238, 250, 0.55)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i += 1) {
+        const rx = lx + ((i * 37 + time * 40) % lw);
+        const ry = ly + ((i * 29 + time * 110) % lh);
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 5, ry + 14);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Backyard rain streaks across outdoor rooms.
+  if (rain && room.wall === '#a9cfe8') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(220, 238, 250, 0.45)';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 16; i += 1) {
+      const rx = ((i * 83 + time * 55) % ROOM_W);
+      const ry = ((i * 61 + time * 210) % ROOM_H);
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 7, ry + 20);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (tod === 'day') return;
+
+  // Ambient wash capped at 0.32 indigo so dark skin & dark items stay legible.
+  ctx.save();
+  ctx.fillStyle = tod === 'night'
+    ? 'rgba(20, 26, 58, 0.32)'
+    : 'rgba(214, 122, 72, 0.12)';
+  ctx.fillRect(0, 0, ROOM_W, ROOM_H);
+
+  // Lit light sources punch warm golden pools through the twilight.
+  if (tod === 'night') {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const item of room.items ?? []) {
+      if (!isOn(item)) continue;
+      const sw = switchFor(item.item);
+      if (!['light', 'watch', 'cook', 'party'].includes(sw)) continue;
+      const def = catalog.get(item.item);
+      if (!def) continue;
+      const h = (item.h ?? def.h) * item.scale;
+      const cy = item.y - h * (sw === 'light' ? 0.72 : 0.5);
+      const r = sw === 'light' ? Math.max(240, h * 1.25) : 180;
+      const glow = ctx.createRadialGradient(item.x, cy, 8, item.x, cy, r);
+      glow.addColorStop(0, sw === 'watch' ? 'rgba(140, 200, 240, 0.24)' : 'rgba(255, 224, 140, 0.34)');
+      glow.addColorStop(1, 'rgba(255, 224, 140, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(item.x, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/** Three cute procedural cut-paper TV channels (Space Rocket, Dancing Cat, Cooking Show). */
+function drawTvShow(ctx, x, y, w, h, channel, time) {
+  if (channel === 1) {
+    // Channel 1: Dancing Cat on a pastel stage.
+    ctx.fillStyle = '#f2c8d8';
+    ctx.fillRect(x, y, w, h);
+    const bounce = Math.abs(Math.sin(time * 4.5)) * 7;
+    const cx = x + w * 0.5 + Math.sin(time * 2.2) * (w * 0.14);
+    const cy = y + h * 0.68 - bounce;
+    fillCircle(ctx, cx, cy, h * 0.18, '#d89a5c');
+    fillPoly(ctx, [cx - 8, cy - 6, cx - 5, cy - 16, cx - 1, cy - 7], '#d89a5c');
+    fillPoly(ctx, [cx + 8, cy - 6, cx + 5, cy - 16, cx + 1, cy - 7], '#d89a5c');
+    fillCircle(ctx, cx - 4, cy - 2, 1.8, '#2f2b33');
+    fillCircle(ctx, cx + 4, cy - 2, 1.8, '#2f2b33');
+  } else if (channel === 2) {
+    // Channel 2: Cooking Show pot bubbling.
+    ctx.fillStyle = '#e8e2c8';
+    ctx.fillRect(x, y, w, h);
+    fillRR(ctx, x + w * 0.32, y + h * 0.48, w * 0.36, h * 0.36, 5, '#6f6a74');
+    for (let i = -1; i <= 1; i += 1) {
+      const rise = ((time * 28 + (i + 1) * 11) % 22);
+      fillCircle(ctx, x + w * 0.5 + i * 12, y + h * 0.44 - rise, 3.5, '#f6f1e8');
+    }
+  } else {
+    // Channel 0: Space Rocket cruising past stars.
+    ctx.fillStyle = '#243054';
+    ctx.fillRect(x, y, w, h);
+    for (const [fx, fy] of [[0.18, 0.25], [0.76, 0.22], [0.62, 0.72], [0.28, 0.76]]) {
+      fillCircle(ctx, x + w * fx, y + h * fy, 2, '#f7e8c4');
+    }
+    const rx = x + ((time * 36) % (w + 30)) - 15;
+    const ry = y + h * 0.5 + Math.sin(time * 3) * 5;
+    fillEllipse(ctx, rx, ry, 14, 7, '#f6f1e8');
+    fillPoly(ctx, [rx + 10, ry - 6, rx + 20, ry, rx + 10, ry + 6], '#e0708a');
+    fillCircle(ctx, rx - 14, ry, 4.5, '#f0a03c');
+  }
+}
+
+/** Swimming fish and rising bubbles inside a fish_tank (darting upward when recently fed!). */
+function drawFishLife(ctx, tank, def, time) {
+  const w = (tank.w ?? def.w) * tank.scale;
+  const h = (tank.h ?? def.h) * tank.scale;
+  const left = tank.x - w * 0.4;
+  const top = tank.y - h * 0.82;
+  const iw = w * 0.8;
+  const ih = h * 0.58;
+  const fed = Boolean(tank.fedUntil) && time < tank.fedUntil;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, iw, ih);
+  ctx.clip();
+
+  // Bubbles rising.
+  for (let i = 0; i < 3; i += 1) {
+    const bx = left + iw * (0.24 + i * 0.26);
+    const by = top + ih - ((time * 24 + i * 19) % ih);
+    fillCircle(ctx, bx, by, 2.4, 'rgba(240, 250, 255, 0.75)');
+  }
+
+  // Two colourful swimming fish.
+  for (const [idx, color, speed] of [[0, '#f0a03c', 0.9], [1, '#e0708a', -0.75]]) {
+    const phase = time * speed + idx * 2.1;
+    const fx = left + iw * (0.5 + Math.sin(phase) * 0.34);
+    const fy = fed
+      ? top + ih * 0.22 + Math.sin(time * 6 + idx) * 4
+      : top + ih * (0.42 + idx * 0.22) + Math.cos(phase * 1.4) * 5;
+    const dir = Math.cos(phase) * speed >= 0 ? 1 : -1;
+    fillEllipse(ctx, fx, fy, 9, 5, color);
+    fillPoly(ctx, [fx - dir * 8, fy, fx - dir * 14, fy - 4.5, fx - dir * 14, fy + 4.5], color);
+    fillCircle(ctx, fx + dir * 4, fy - 1, 1.3, '#2f2b33');
+  }
+
+  if (fed) {
+    for (let i = 0; i < 4; i += 1) {
+      fillCircle(ctx, left + iw * (0.25 + i * 0.16), top + 7 + Math.sin(time * 4 + i) * 2, 2.2, '#d9a24e');
+    }
+  }
   ctx.restore();
 }
 

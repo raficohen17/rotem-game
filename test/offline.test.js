@@ -67,3 +67,10 @@ test('the app is set up to open the way a phone game should', () => {
   assert.equal(manifest.display, 'fullscreen', 'no browser chrome');
   assert.equal(manifest.orientation, 'landscape', 'held sideways');
 });
+
+test('core audio and juice modules are precached in the service worker', () => {
+  const precached = shell();
+  for (const path of ['js/core/audio.js', 'js/core/juice.js']) {
+    assert.ok(precached.includes(path), `${path} is precached`);
+  }
+});

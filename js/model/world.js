@@ -8,9 +8,10 @@
  */
 
 import { clampBook } from './book.js';
-import { clampBoard } from './board.js';
+import { clampBoard, MAX_ART_STROKES, MAX_ART_POINTS } from './board.js';
 import { createFront, clampFront } from './front.js';
 import { clampCatSpec } from './cat.js';
+import { clampOutfits, OUTFIT_SLOTS } from './wardrobe.js';
 
 export const CURRENT_VERSION = 2;
 
@@ -58,6 +59,17 @@ export const WALL_COLORS = [
 ];
 
 /**
+ * Wall surfaces, chosen separately from wall colour just like floors.
+ * Append-only so swatch positions never shift.
+ */
+/** Time of day cycle for the street sky, room lighting and bedtime routines. */
+export const TIMES_OF_DAY = ['day', 'sunset', 'night'];
+
+export const WALL_STYLES = [
+  'plain', 'stripes', 'dots', 'stars', 'wainscot', 'brick',
+];
+
+/**
  * Floor surfaces. The colour is chosen separately, so six patterns times ten
  * colours gives sixty floors rather than six.
  */
@@ -93,7 +105,10 @@ export function makeId() {
 }
 
 function emptyRoom(id) {
-  return { id, wall: DEFAULT_WALL, floor: DEFAULT_FLOOR, floorStyle: 'boards', items: [] };
+  return {
+    id, wall: DEFAULT_WALL, wallStyle: 'plain',
+    floor: DEFAULT_FLOOR, floorStyle: 'boards', items: [],
+  };
 }
 
 /**
@@ -132,6 +147,7 @@ export function createWorld(name = 'My House') {
     id: makeId(),
     name,
     createdAt: 0, // stamped by the caller; keeps this function deterministic
+    timeOfDay: 'day',
     buildings: [createBuilding(name)],
     characters: [],
     cats: [],
@@ -268,6 +284,8 @@ export function repairWorld(world) {
     id: typeof world.id === 'string' && world.id ? world.id : makeId(),
     name: typeof world.name === 'string' && world.name ? world.name : 'My House',
     createdAt: Number.isFinite(world.createdAt) ? world.createdAt : 0,
+    timeOfDay: TIMES_OF_DAY.includes(world.timeOfDay) ? world.timeOfDay : 'day',
+    ...(world.rain === true ? { rain: true } : {}),
     buildings: [],
     characters: [],
     cats: [],
@@ -309,6 +327,10 @@ export function repairWorld(world) {
         // A hand still up when she comes back tomorrow, which is right: she is
         // still sitting where she was, still waiting to be asked.
         ...(c.hand === true && isUsingRecord(c.using) ? { hand: true } : {}),
+        // Saved 3-hanger wardrobe outfits (garment-only overlays).
+        ...(Array.isArray(c.outfits) ? { outfits: clampOutfits(c.outfits, c.spec) } : {}),
+        ...(Number.isInteger(c.activeOutfit) && c.activeOutfit > 0 && c.activeOutfit < OUTFIT_SLOTS
+          ? { activeOutfit: c.activeOutfit } : {}),
         // Mid-mouthful is a moment, not a state worth carrying across a
         // session: the clock it is measured against restarts, so a saved one
         // would leave her frozen holding a cake. She simply finishes the bite.
@@ -368,6 +390,7 @@ function repairBuilding(building, worldName) {
     rooms[id] = {
       id,
       wall: typeof room.wall === 'string' ? room.wall : DEFAULT_WALL,
+      wallStyle: WALL_STYLES.includes(room.wallStyle) ? room.wallStyle : 'plain',
       floor: typeof room.floor === 'string' ? room.floor : DEFAULT_FLOOR,
       // Rooms saved before floor patterns existed get the original boards.
       floorStyle: FLOOR_STYLES.includes(room.floorStyle) ? room.floorStyle : 'boards',
@@ -406,7 +429,13 @@ function repairItem(entry) {
     // strokes through the book repair would hand back a cover and throw the
     // drawing away. Anything else has no design and the field is absent.
     ...(entry.design && typeof entry.design === 'object'
-      ? { design: entry.item === 'whiteboard' ? clampBoard(entry.design) : clampBook(entry.design) }
+      ? {
+        design: entry.item === 'whiteboard'
+          ? clampBoard(entry.design)
+          : (entry.item === 'picture' || entry.item === 'poster')
+            ? clampBoard(entry.design, MAX_ART_STROKES, MAX_ART_POINTS)
+            : clampBook(entry.design),
+      }
       : {}),
     // A book laid flat on a pile keeps its orientation and the size that goes
     // with it, or it would spring upright the next time the world is opened.
@@ -432,6 +461,11 @@ function repairItem(entry) {
     // restarts at zero but an amount already spent, so it keeps: an omelette
     // half made when she closed the game is half made when she opens it.
     ...(Number.isFinite(entry.cooked) && entry.cooked >= 0 ? { cooked: entry.cooked } : {}),
+    // Lit birthday candles on a cake.
+    ...(entry.candles === true ? { candles: true } : {}),
+    // Active TV channel (0..2), omitted when default 0.
+    ...(Number.isInteger(entry.channel) && entry.channel > 0 && entry.channel <= 2
+      ? { channel: entry.channel } : {}),
   };
 }
 

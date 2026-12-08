@@ -104,3 +104,16 @@ looking rather than by remembering which name is which.
 - **WHEN** furniture is added and the world is left by any route
 - **THEN** the picture on the shelf reflects the change
 
+### Requirement: Optional room wall patterns and audio mute persist safely
+`room.wallStyle` MUST repair missing or invalid values to `'plain'` for full
+backward compatibility. Audio mute preference MUST live under its own device key
+(`rotem.muted`), independent of `rotem.worlds` and `rotem.unlocks`.
+
+#### Scenario: Loading an older world without wallStyle
+- **WHEN** a saved world predating wall patterns is loaded
+- **THEN** every room defaults cleanly to `'plain'`
+
+
+
+### Requirement: Framed wall art and isolated unseen gift sparkles persist safely
+`picture` and `poster` `design` strokes SHALL be repaired through `clampBoard` capped at `MAX_ART_STROKES = 60` and `MAX_ART_POINTS = 64` rather than `clampBook`. `rotem.unlocks` SHALL remain a plain `string[]` forever (adding `item:<id>` gift entries), while newly unwrapped Mailbox sparkle breadcrumbs SHALL live in the separate `rotem.unseen` storage key.

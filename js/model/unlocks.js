@@ -200,9 +200,75 @@ export function redeem(id, code, unlocked = []) {
   return [...unlocked, id];
 }
 
+/**
+ * Hidden room gifts unwrapped at the Street Mailbox.
+ * Each is stored under `"item:<id>"` in the same plain string[] `rotem.unlocks`
+ * list so older cached copies remain 100% compatible.
+ */
+export const LOCKED_GIFTS = [
+  {
+    itemId: 'fairy_lights',
+    name: 'Fairy lights',
+    ribbon: '#f0c86a',
+    codeHash: 'fa75ee25b31674e94844d53175a97e0a3fde01c634c6e060194bbb727794fe1f',
+  },
+  {
+    itemId: 'disco_ball',
+    name: 'Disco ball',
+    ribbon: '#c98ad0',
+    codeHash: '7f17b9536cc86193c1e840b3523591239d384937e7792df7697f0ee6352e2656',
+  },
+  {
+    itemId: 'unicorn_plush',
+    name: 'Unicorn plush',
+    ribbon: '#e0708a',
+    codeHash: 'fd4d43b0d74025a507b5abaa4b6b89ab42615619148518540e74f782abc0dbdc',
+  },
+  {
+    itemId: 'birthday_banner',
+    name: 'Birthday banner',
+    ribbon: '#6fa8dc',
+    codeHash: 'f5f71d50d30c1321f2804932f1a8e4609c48b6d87dddf76a1f23ffeab8896448',
+  },
+];
+
+export function giftId(itemId) {
+  return `item:${itemId}`;
+}
+
+export function isGiftLocked(itemId, unlocked = []) {
+  const gift = LOCKED_GIFTS.find((g) => g.itemId === itemId);
+  if (!gift) return false;
+  return !unlocked.includes(giftId(itemId));
+}
+
+export function hasLockedGifts(unlocked = []) {
+  return LOCKED_GIFTS.some((g) => !unlocked.includes(giftId(g.itemId)));
+}
+
+/**
+ * Matches a typed 6-letter code against any unredeemed Mailbox gift without
+ * spoiling the parcel surprise ahead of time.
+ *
+ * @returns {{ unlocked: string[], gift: object|null }}
+ */
+export function redeemAnyGift(code, unlocked = []) {
+  const cleaned = cleanCode(code);
+  for (const gift of LOCKED_GIFTS) {
+    const id = giftId(gift.itemId);
+    if (hashFor(id, cleaned) !== gift.codeHash) continue;
+    if (unlocked.includes(id)) return { unlocked, gift };
+    return { unlocked: [...unlocked, id], gift };
+  }
+  return { unlocked, gift: null };
+}
+
 /** Drops anything in a stored list that is not a lock this version knows. */
 export function cleanUnlocks(list) {
   if (!Array.isArray(list)) return [];
-  const known = new Set(LOCKED_PARTS.map((p) => lockId(p.key, p.index)));
+  const known = new Set([
+    ...LOCKED_PARTS.map((p) => lockId(p.key, p.index)),
+    ...LOCKED_GIFTS.map((g) => giftId(g.itemId)),
+  ]);
   return [...new Set(list.filter((id) => known.has(id)))];
 }

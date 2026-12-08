@@ -15,7 +15,7 @@ import { fillRR, roundRect } from '../render/shapes.js';
 import { drawItemArt } from '../render/catalog.js';
 import { drawStrokes } from '../render/board.js';
 import {
-  GRID, MARKER_COLORS, createBoard, clampBoard, startStroke, extendStroke,
+  GRID, MARKER_COLORS, MAX_STROKES, MAX_POINTS, createBoard, clampBoard, startStroke, extendStroke,
   eraseAt, wipe, hasRoom, RUB,
 } from '../model/board.js';
 
@@ -29,10 +29,12 @@ const TOOL = { x: 1016, y: 116, size: 76, gapX: 92, gapY: 86, cols: 2 };
  * @param {number|null} startColor the marker she came in holding, if she
  *   opened the board by tapping a pen rather than the board itself
  */
-export function createBoardScene(game, board, items, onBack, onFindMarkers, startColor = null) {
-  board.design = clampBoard(board.design ?? createBoard());
+export function createBoardScene(game, board, items, onBack, onFindMarkers, startColor = null, options = {}) {
+  const maxStrokes = options.maxStrokes ?? MAX_STROKES;
+  const maxPoints = options.maxPoints ?? MAX_POINTS;
+  board.design = clampBoard(board.design ?? createBoard(), maxStrokes, maxPoints);
 
-  const colors = markersHere();
+  const colors = Array.isArray(options.palette) ? options.palette : markersHere();
   // The pen she tapped, if she still has it; otherwise the first in the tray.
   let tool = colors.includes(startColor) ? startColor : (colors.length ? colors[0] : null);
   let drawing = false;
@@ -106,7 +108,7 @@ export function createBoardScene(game, board, items, onBack, onFindMarkers, star
         return;
       }
       if (tool === null) return;
-      drawing = startStroke(board.design, tool, at.x, at.y);
+      drawing = startStroke(board.design, tool, at.x, at.y, maxStrokes);
     },
 
     onPointerMove(x, y) {
@@ -116,7 +118,7 @@ export function createBoardScene(game, board, items, onBack, onFindMarkers, star
         if (eraseAt(board.design, at.x, at.y, RUB)) game.persist();
         return;
       }
-      if (drawing) extendStroke(board.design, at.x, at.y);
+      if (drawing) extendStroke(board.design, at.x, at.y, maxPoints);
     },
 
     onPointerUp() {
@@ -162,7 +164,7 @@ export function createBoardScene(game, board, items, onBack, onFindMarkers, star
       fillRR(ctx, FACE.x - 8, FACE.y + FACE.h + 14, FACE.w + 16, 22, 6, '#a09c94');
 
       // A full board says so, rather than silently ignoring her finger.
-      if (!hasRoom(board.design)) {
+      if (!hasRoom(board.design, maxStrokes)) {
         ctx.fillStyle = COLORS.inkDim;
         ctx.font = '600 22px system-ui, sans-serif';
         ctx.textAlign = 'center';

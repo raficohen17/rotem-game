@@ -24,7 +24,7 @@ const GRID_Y = 122;
 /** Cells, sized so the longest part list fits without paging. */
 const CELL = { w: 150, h: 116, stepX: 158, stepY: 124, cols: 4 };
 
-const LOOK_BOX = { right: 1264, bottom: 700, gap: 10, maxH: 180 };
+const LOOK_BOX = { right: 1244, bottom: 700, gap: 10, maxH: 180 };
 
 /** Which palette belongs to which colour part, for the parts that are colours. */
 const PALETTES = {

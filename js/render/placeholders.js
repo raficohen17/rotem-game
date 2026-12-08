@@ -1244,4 +1244,158 @@ export const PLACEHOLDERS = {
     knob(ctx, w * 0.3, -h * 0.46, 6, '#f0c86a');
     fillRR(ctx, w * 0.24, -h * 0.5, w * 0.06, h * 0.08, 2, shade('#f0c86a', -0.25));
   },
+
+  baking_tray(ctx, w, h, c) {
+    groundShadow(ctx, w * 0.9, 0.3);
+    fillRR(ctx, -w * 0.46, -h * 0.72, w * 0.92, h * 0.62, 4, litFill(ctx, -h, h, c, 0.2));
+    fillRR(ctx, -w * 0.5, -h * 0.85, w, h * 0.24, 3, shade(c, 0.16));
+    fillRR(ctx, -w * 0.38, -h * 0.52, w * 0.76, h * 0.26, 2, shade(c, -0.18));
+  },
+
+  dough(ctx, w, h, c) {
+    groundShadow(ctx, w * 0.85, 0.26);
+    fillEllipse(ctx, 0, -h * 0.34, w * 0.44, h * 0.36, litFill(ctx, -h, h, c, 0.16));
+    fillEllipse(ctx, -w * 0.14, -h * 0.46, w * 0.18, h * 0.14, shade(c, 0.22));
+    // Soft flour flecks.
+    for (const [dx, dy] of [[-12, -16], [8, -22], [16, -12], [-4, -10]]) {
+      fillCircle(ctx, dx, dy, 2, '#fbf7f0');
+    }
+  },
+
+  cupcakes(ctx, w, h, c) {
+    const icings = [c, shade(c, 0.22), '#f0c86a'];
+    for (let i = -1; i <= 1; i += 1) {
+      const cx = i * (w * 0.28);
+      fillPoly(ctx, [cx - 14, -h * 0.44, cx + 14, -h * 0.44, cx + 10, -h * 0.06, cx - 10, -h * 0.06], '#d9b48a');
+      fillEllipse(ctx, cx, -h * 0.52, 16, 11, icings[i + 1]);
+      fillEllipse(ctx, cx, -h * 0.68, 11, 8, shade(icings[i + 1], 0.18));
+      fillCircle(ctx, cx, -h * 0.82, 4, '#c0392b');
+    }
+  },
+
+  yarn_ball(ctx, w, h, c) {
+    groundShadow(ctx, w * 0.8, 0.28);
+    const r = Math.min(w, h) * 0.46;
+    fillCircle(ctx, 0, -r - 2, r, litFill(ctx, -h, h, c, 0.2));
+    ctx.save();
+    ctx.strokeStyle = shade(c, -0.26);
+    ctx.lineWidth = 2.4;
+    for (const off of [-8, 0, 8]) {
+      ctx.beginPath();
+      ctx.arc(off, -r - 2, r * 0.72, -0.7, 1.3);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Trailing thread tail.
+    strokeLine(ctx, r * 0.6, -6, r * 1.1, -2, c, 3);
+  },
+
+  cash_register(ctx, w, h, c) {
+    groundShadow(ctx, w * 0.9, 0.34);
+    fillRR(ctx, -w * 0.46, -h * 0.36, w * 0.92, h * 0.34, 5, shade(c, -0.18));
+    fillRR(ctx, -w * 0.42, -h * 0.78, w * 0.84, h * 0.46, 8, litFill(ctx, -h, h, c, 0.16));
+    // Price display top.
+    fillRR(ctx, -w * 0.24, -h * 0.98, w * 0.48, h * 0.24, 4, '#3f3a45');
+    fillRR(ctx, -w * 0.18, -h * 0.92, w * 0.36, h * 0.12, 2, '#9ec8a8');
+    // Key buttons.
+    for (let r = 0; r < 2; r += 1) {
+      for (let col = -1; col <= 1; col += 1) {
+        fillRR(ctx, col * 20 - 6, -h * 0.66 + r * 14, 12, 9, 2, '#f6f1e8');
+      }
+    }
+    knob(ctx, 0, -h * 0.19, 4.5, '#f0c86a');
+  },
+
+  shopping_bag(ctx, w, h, c) {
+    groundShadow(ctx, w * 0.82, 0.28);
+    // Handles.
+    ctx.save();
+    ctx.strokeStyle = shade(c, -0.26);
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -h * 0.74, w * 0.22, Math.PI, 0);
+    ctx.stroke();
+    ctx.restore();
+    fillPoly(ctx, [-w * 0.42, -h * 0.74, w * 0.42, -h * 0.74, w * 0.46, -4, -w * 0.46, -4],
+      litFill(ctx, -h, h, c, 0.18));
+    fillRR(ctx, -w * 0.42, -h * 0.74, w * 0.84, h * 0.14, 3, shade(c, -0.14));
+    fillCircle(ctx, 0, -h * 0.38, w * 0.14, shade(c, 0.35));
+  },
+
+  fairy_lights(ctx, w, h, c) {
+    ctx.save();
+    ctx.strokeStyle = '#5b5266';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.48, -h * 0.82);
+    ctx.quadraticCurveTo(0, -h * 0.18, w * 0.48, -h * 0.82);
+    ctx.stroke();
+    ctx.restore();
+    const tints = [c, '#f7e8c4', '#e0708a', '#6fa8dc', '#5fc4bd'];
+    for (let i = 0; i < 7; i += 1) {
+      const t = (i + 0.5) / 7;
+      const bx = -w * 0.48 + t * w * 0.96;
+      const by = -h * 0.82 + 4 * t * (1 - t) * (h * 0.34);
+      fillCircle(ctx, bx, by + 8, 6.5, tints[i % tints.length]);
+    }
+  },
+
+  disco_ball(ctx, w, h, c) {
+    strokeLine(ctx, 0, -h, 0, -h * 0.58, '#8a8288', 3);
+    const r = Math.min(w, h) * 0.38;
+    const cy = -r - 8;
+    fillCircle(ctx, 0, cy, r, litFill(ctx, cy - r, r * 2, c, 0.25));
+    // Facet tiles.
+    for (let row = -2; row <= 2; row += 1) {
+      for (let col = -2; col <= 2; col += 1) {
+        const fx = col * (r * 0.34);
+        const fy = cy + row * (r * 0.32);
+        if (Math.hypot(fx, fy - cy) > r * 0.82) continue;
+        fillRR(ctx, fx - 4.5, fy - 4, 9, 8, 1.5,
+          (row + col) % 2 === 0 ? shade(c, 0.36) : shade(c, -0.18));
+      }
+    }
+  },
+
+  unicorn_plush(ctx, w, h, c) {
+    groundShadow(ctx, w * 0.84, 0.3);
+    // Body & sitting legs.
+    fillEllipse(ctx, 4, -h * 0.34, w * 0.34, h * 0.28, litFill(ctx, -h * 0.6, h * 0.6, c, 0.12));
+    fillEllipse(ctx, -w * 0.22, -h * 0.14, w * 0.14, h * 0.1, '#f0c86a');
+    fillEllipse(ctx, w * 0.24, -h * 0.14, w * 0.14, h * 0.1, '#f0c86a');
+    // Rainbow mane tufts.
+    fillCircle(ctx, w * 0.18, -h * 0.68, 12, '#e0708a');
+    fillCircle(ctx, w * 0.24, -h * 0.54, 11, '#c98ad0');
+    fillCircle(ctx, w * 0.26, -h * 0.42, 10, '#6fa8dc');
+    // Head & snout.
+    fillCircle(ctx, -w * 0.08, -h * 0.66, w * 0.26, c);
+    fillEllipse(ctx, -w * 0.28, -h * 0.62, w * 0.16, h * 0.12, '#f7cddb');
+    // Golden spiral horn!
+    fillPoly(ctx, [-w * 0.16, -h * 0.86, -w * 0.02, -h * 0.86, -w * 0.14, -h * 1.0], '#f0c86a');
+    fillCircle(ctx, -w * 0.16, -h * 0.68, 3.2, '#2f2b33');
+  },
+
+  birthday_banner(ctx, w, h, c) {
+    ctx.save();
+    ctx.strokeStyle = '#6b5f7a';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.48, -h * 0.88);
+    ctx.quadraticCurveTo(0, -h * 0.44, w * 0.48, -h * 0.88);
+    ctx.stroke();
+    ctx.restore();
+    const colors = [c, '#f0c86a', '#6fa8dc', '#5fc4bd', '#c98ad0'];
+    for (let i = 0; i < 6; i += 1) {
+      const t0 = (i + 0.25) / 6.5;
+      const t1 = (i + 1.05) / 6.5;
+      const tm = (t0 + t1) / 2;
+      const x0 = -w * 0.48 + t0 * w * 0.96;
+      const x1 = -w * 0.48 + t1 * w * 0.96;
+      const xm = -w * 0.48 + tm * w * 0.96;
+      const y0 = -h * 0.88 + 4 * t0 * (1 - t0) * (h * 0.24);
+      const y1 = -h * 0.88 + 4 * t1 * (1 - t1) * (h * 0.24);
+      const ym = -h * 0.88 + 4 * tm * (1 - tm) * (h * 0.24) + h * 0.46;
+      fillPoly(ctx, [x0, y0, x1, y1, xm, ym], colors[i % colors.length]);
+    }
+  },
 };

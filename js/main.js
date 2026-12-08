@@ -4,16 +4,22 @@
 
 import { View } from './core/view.js';
 import { Input } from './core/input.js';
+import { createAudio } from './core/audio.js';
+import { createJuice } from './core/juice.js';
 import { loadCatalog } from './render/catalog.js';
-import { createStore, createUnlockStore, replaceWorld } from './model/storage.js';
+import { createStore, createUnlockStore, createUnseenStore, replaceWorld } from './model/storage.js';
 import { createMenu } from './scenes/menu.js';
 import { createHouse } from './scenes/house.js';
 import { createStreet } from './scenes/street.js';
 import { createArtSheet } from './scenes/artsheet.js';
 import { stepWalk } from './model/travel.js';
 import { stepCat, isDue } from './model/catlife.js';
+import { stepBalls } from './model/physics.js';
 import { cookOn, isOverHeat, utensils, clearProgress } from './model/recipes.js';
-import { isOn } from './model/using.js';
+import { isOn, canUse, useFor, beginUse, actOnce, isInstant, ACTIONS } from './model/using.js';
+import {
+  stepMoods, triggerArrivalWave, triggerHug, fulfillThought, activeGesture, triggerEmote,
+} from './model/moods.js';
 import { renderStreetThumbnail } from './render/building.js';
 import { drawRotatePrompt } from './ui/rotate.js';
 import { readyToDraw, isBusy, STIRRED } from './core/pace.js';
@@ -55,10 +61,15 @@ function safeStorage() {
 const backend = safeStorage();
 const store = createStore(backend);
 const unlockStore = createUnlockStore(backend);
+const unseenStore = createUnseenStore(backend);
+const audio = createAudio(backend);
+const juice = createJuice();
 
 /** Everything the scenes share. */
 const game = {
   view,
+  audio,
+  juice,
   catalog: null,
   time: 0,
   worlds: [],
@@ -77,6 +88,21 @@ const game = {
   setUnlocks(next) {
     game.unlocks = next;
     unlockStore.save(next);
+  },
+
+  /** Newly unwrapped Mailbox item ids still glowing with ✨ in the Room drawer. */
+  unseen: unseenStore.load(),
+
+  markUnseen(itemId) {
+    if (!itemId || game.unseen.includes(itemId)) return;
+    game.unseen = [...game.unseen, itemId];
+    unseenStore.save(game.unseen);
+  },
+
+  clearUnseen(itemId) {
+    if (!game.unseen.includes(itemId)) return;
+    game.unseen = game.unseen.filter((id) => id !== itemId);
+    unseenStore.save(game.unseen);
   },
 
   setScene(next) {
@@ -186,8 +212,14 @@ new Input(canvas, view, () => (view.isPortrait() ? null : scene));
  * every gesture counts, including ones a scene ignores.
  */
 for (const kind of ['pointerdown', 'pointermove', 'pointerup']) {
-  canvas.addEventListener(kind, () => { touchedUntil = game.time + STIRRED; }, { passive: true });
+  canvas.addEventListener(kind, () => {
+    touchedUntil = game.time + STIRRED;
+    if (kind === 'pointerdown') audio.resume();
+  }, { passive: true });
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) audio.suspend();
+});
 window.addEventListener('resize', () => view.resize());
 window.addEventListener('orientationchange', () => view.resize());
 
@@ -234,6 +266,52 @@ function frame(now) {
         stepWalk(character, dt, ROOM_W);
         moved = true;
       }
+      if (character.justArrived) {
+        const arrived = character.justArrived;
+        delete character.justArrived;
+        const room = roomsOf(game.world, character.building)[character.room];
+        const mates = game.charactersIn(character.room, character.building);
+        if (arrived.kind === 'use' && room) {
+          const target = room.items.find((i) => i.uid === arrived.uid);
+          const taken = target && ['sleep', 'shower', 'bathe'].includes(useFor(target.item))
+            && mates.some((m) => m !== character && m.using?.uid === target.uid);
+          if (target && canUse(target) && !taken) {
+            if (isInstant(target.item)) {
+              actOnce(character, target, game.time);
+              audio.play(useFor(target.item) === 'drink' ? 'pour' : 'munch');
+            } else {
+              beginUse(character, target);
+              audio.play(useFor(target.item) === 'shower' ? 'shower' : 'tap');
+            }
+            if (fulfillThought(character, target.uid, game.time)) audio.play('cheer');
+          }
+        } else if (arrived.kind === 'hug') {
+          const other = mates.find((m) => m.uid === arrived.uid && m !== character);
+          if (other) {
+            triggerHug(character, other, game.time, ROOM_W);
+            audio.play('cheer');
+          }
+        } else if (room) {
+          triggerArrivalWave(character, mates, game.time, arrived.suppressWave === true);
+        }
+        moved = true;
+      }
+      if (activeGesture(character, game.time)) game.stirred = true;
+    }
+
+    // Calm Living Cast: checked once per second so idle frames cost one compare.
+    game.moodTimer = (game.moodTimer ?? 0) + dt;
+    if (game.moodTimer >= 1.0) {
+      game.moodTimer = 0;
+      for (const b of game.world.buildings) {
+        const castIn = game.world.characters.filter((c) => c.building === b.id);
+        if (stepMoods(castIn, b, game.world.cats ?? [], game.time, {
+          timeOfDay: game.world.timeOfDay,
+          rain: game.world.rain,
+        })) {
+          game.stirred = true;
+        }
+      }
     }
     /*
      * Anything on the stove cooks. Cheap by the same argument as the cats: a
@@ -241,6 +319,7 @@ function frame(now) {
      * there are only ever a handful of pans in a house.
      */
     for (const room of game.world.buildings.flatMap((b) => Object.values(b.rooms))) {
+      if (stepBalls(room.items, dt, ROOM_W)) moved = true;
       for (const utensil of room.items) {
         if (!utensils().includes(utensil.item)) continue;
         const contents = room.items.find((i) => i.inside === utensil.uid);
@@ -251,6 +330,9 @@ function frame(now) {
           // it stays in the pan she put it in.
           contents.item = made;
           delete contents.left;
+          juice.pop(contents.uid, game.time, 'drop');
+          juice.burst(contents.x, contents.y - 24, game.time, 'sparkle', room.id);
+          audio.play('ovenDing');
           moved = true;
         }
       }
@@ -282,8 +364,13 @@ function frame(now) {
       }
       if (!isDue(cat, catNow)) continue;
       const room = roomsOf(game.world, cat.building)[cat.room];
+      const occupiedUids = new Set(
+        game.charactersIn(cat.room, cat.building)
+          .filter((c) => c.using?.uid)
+          .map((c) => c.using.uid),
+      );
       if (stepCat(cat, room?.items ?? [], (id) => game.catalog?.get(id),
-        catNow, Math.random, house)) {
+        catNow, Math.random, house, { timeOfDay: game.world.timeOfDay, occupiedUids })) {
         moved = true;
       }
     }
@@ -297,6 +384,7 @@ function frame(now) {
   }
 
   if (scene?.update) scene.update(dt);
+  if (juice.hasActive(game.time)) game.stirred = true;
 
   // Everything above has happened; only the drawing is rationed.
   if (!readyToDraw(sinceDraw, isBusy(game.stirred, game.time, touchedUntil))) {

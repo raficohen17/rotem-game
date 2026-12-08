@@ -22,20 +22,23 @@ import {
 export const CAT_H = 62;
 export const CAT_W = 96;
 
-export function drawCat(ctx, rawSpec, time = 0, pose = 'stand') {
+export function drawCat(ctx, rawSpec, time = 0, pose = 'stand', purring = false) {
   const spec = clampCatSpec(rawSpec);
   const coat = COAT_COLORS[spec.coat];
   const mark = COAT_COLORS[spec.markingColor];
   const eye = EYE_COLORS[spec.eyes];
 
   // Breathing, and a tail that never quite stops.
-  const breath = Math.sin(time * 1.6) * 0.6;
-  const flick = Math.sin(time * 1.1) * 0.16;
+  const breath = Math.sin(time * (purring ? 7 : 1.6)) * (purring ? 1.2 : 0.6);
+  const flick = Math.sin(time * (purring ? 4.5 : 1.1)) * (purring ? 0.3 : 0.16);
 
+  ctx.save();
+  if (purring) ctx.scale(1.06, 0.96);
   paperLayer(ctx, () => {
     if (pose === 'curl') drawCurled(ctx, spec, coat, mark, eye, breath, flick);
     else drawUpright(ctx, spec, coat, mark, eye, breath, flick, pose);
   }, 0.8);
+  ctx.restore();
 }
 
 /** Sitting and standing share a body; the difference is how low it sits. */

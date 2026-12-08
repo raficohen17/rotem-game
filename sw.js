@@ -9,7 +9,7 @@
  *
  * BUMP CACHE_VERSION ON EVERY DEPLOY or Rotem keeps playing the old build.
  */
-const CACHE_VERSION = 'v76';
+const CACHE_VERSION = 'v78';
 const CACHE_NAME = `rotem-${CACHE_VERSION}`;
 
 // Only the shell is precached. Everything else (art, catalog) is cached the
@@ -26,6 +26,12 @@ const SHELL = [
   'manifest.webmanifest',
   'css/style.css',
   'js/main.js',
+  'js/core/audio.js',
+  'js/core/juice.js',
+  'js/model/moods.js',
+  'js/model/wardrobe.js',
+  'js/model/physics.js',
+  'js/scenes/mailbox.js',
   'assets/icon-192.png',
   'assets/icon-512.png',
 ];

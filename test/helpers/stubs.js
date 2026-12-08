@@ -17,6 +17,8 @@ import {
 import { createCharacterSpec } from '../../js/model/character.js';
 import { createBook } from '../../js/model/book.js';
 import { createCatSpec } from '../../js/model/cat.js';
+import { isGiftLocked } from '../../js/model/unlocks.js';
+import { createJuice } from '../../js/core/juice.js';
 import { recordingContext } from './recorder.js';
 
 /** Distinctive and one word, so it never wraps into lines a test cannot match. */
@@ -44,8 +46,8 @@ export function stubCatalog() {
     // drawer the game never shows — with the cooked dishes in it — and
     // reported an overflow that could not happen, while hiding whether the
     // real drawer fits.
-    inCategory: (categoryId) => [...byId.values()]
-      .filter((i) => i.cat === categoryId && !i.made),
+    inCategory: (categoryId, unlocked = []) => [...byId.values()]
+      .filter((i) => i.cat === categoryId && !i.made && !(i.lockedGift && isGiftLocked(i.id, unlocked))),
   };
 }
 
@@ -56,6 +58,7 @@ export function stubWorld(name = 'House 1') {
 
   HOUSE_LAYOUT.forEach((roomId, i) => {
     const room = world.buildings[0].rooms[roomId];
+    if (i === 0) room.wallStyle = 'stars';
     // A floor item, a wall item and a book: the three ways an item is drawn.
     const floor = catalog.items.filter((item) => item.surface !== 'wall');
     const wall = catalog.items.filter((item) => item.surface === 'wall');
@@ -81,17 +84,31 @@ export function stubWorld(name = 'House 1') {
     pan.cooked = 5;
     room.items.push(stove, pan, egg);
 
+    if (i === 0) {
+      const tray = placeItem('baking_tray', 860, 470 - 170);
+      const dough = placeItem('dough', tray.x, tray.y - 20);
+      dough.inside = tray.uid;
+      tray.cooked = 8;
+      const art = placeItem('picture', 220, 220);
+      art.design = { strokes: [{ c: 2, p: [180, 200, 760, 780] }] };
+      const disco = placeItem('disco_ball', 520, 140);
+      disco.on = true;
+      room.items.push(tray, dough, art, disco);
+    }
+
     // A part-eaten meal and a part-drunk glass, because a level is exactly the
     // kind of state that has shipped twice looking untouched.
     const plate = placeItem('cake', 200, 470);
     plate.left = 2;
+    const partyCake = placeItem('cake', 440, 470);
+    partyCake.candles = true;
     const cup = placeItem('glass', 250, 470);
     cup.holds = 'milk';
     cup.sips = 2;
     const bowl = placeItem('dog_bowl', 380, 470);
     bowl.holds = 'milk';
     bowl.sips = 1;
-    room.items.push(plate, cup, bowl, placeItem('milk', 150, 470));
+    room.items.push(plate, partyCake, cup, bowl, placeItem('milk', 150, 470));
 
     // A whiteboard with a drawing on it and markers in its tray: the drawing
     // is the only thing in the game that comes from her finger rather than
@@ -118,7 +135,9 @@ export function stubWorld(name = 'House 1') {
   });
 
   const home = world.buildings[0].id;
-  world.characters.push({ ...placeCharacter(undefined, HOUSE_LAYOUT[0], 320, 470), building: home });
+  const firstHero = { ...placeCharacter(undefined, HOUSE_LAYOUT[0], 320, 470), building: home };
+  firstHero.thought = { icon: 'eat', targetUid: world.buildings[0].rooms[HOUSE_LAYOUT[0]].items[0]?.uid, roomId: HOUSE_LAYOUT[0], until: 99 };
+  world.characters.push(firstHero);
   world.characters.push({ ...placeCharacter(undefined, HOUSE_LAYOUT[3], 700, 470), building: home });
   // Somebody out on the pavement, because the street is a place people are
   // and not only a set of doors.
@@ -172,9 +191,13 @@ export function stubGame(overrides = {}) {
      */
     view: { cssScale: 1, cssOffsetX: 0, cssOffsetY: 0 },
     time: 1.25,
+    juice: createJuice(),
     /** Nothing unlocked, which is what a fresh install looks like. */
     unlocks: [],
     setUnlocks(next) { game.unlocks = next; },
+    unseen: [],
+    markUnseen(id) { if (!game.unseen.includes(id)) game.unseen.push(id); },
+    clearUnseen(id) { game.unseen = game.unseen.filter((x) => x !== id); },
     world,
     building: world.buildings[0],
     worlds: [world],

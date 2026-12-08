@@ -171,3 +171,50 @@ feature that puts one object on another.
 - **THEN** whatever is inside it goes too, rather than staying where the
   container used to be
 
+### Requirement: Placed items can cycle through their colour variants
+Any placed item whose catalog entry declares more than one colour SHALL offer a
+1-tap colour cycle control alongside its arrange controls (separated from play
+controls by a visual gap), allowing every furniture tint and all eight
+whiteboard marker colours to be reached.
+
+#### Scenario: Cycling a marker's colour
+- **WHEN** Rotem selects a placed marker and repeatedly taps the colour control
+- **THEN** it cycles through all eight declared colours and wraps back to the first
+
+#### Scenario: A single-colour item
+- **WHEN** Rotem selects an item with only one declared colour
+- **THEN** no colour cycle control is shown
+
+### Requirement: Walls have a pattern as well as a colour
+A room's wall SHALL carry a cut-paper pattern (`plain`, `stripes`, `dots`,
+`stars`, `wainscot`, `brick`) chosen separately from its colour in Row 2 of the
+Wall Paint drawer, gated by stroke legibility at cutaway scale and persisted per
+room.
+
+#### Scenario: Choosing a wallpaper pattern
+- **WHEN** Rotem taps a wallpaper pattern chip in a room
+- **THEN** that room's wall is drawn in that pattern while other rooms are unchanged
+- **AND** the pattern survives save and reload
+
+### Requirement: The drawer pages cleanly when a tab holds more than ten entries
+When a drawer tab contains more than ten items or people, the drawer SHALL
+paginate at nine tiles per page with touch-sized `◀` / `▶` controls (clear of
+the drawer close button) and horizontal swipe support.
+
+#### Scenario: A busy People or Decor drawer
+- **WHEN** a tab holds more than ten entries
+- **THEN** paging arrows appear inside the panel without colliding with the close button
+- **AND** tapping `▶` reveals the remaining entries
+
+### Requirement: The cutaway exterior matches the street exterior
+The cutaway house's roof and carcass colours SHALL reflect the building's
+configured `front` design from the Exterior Designer.
+
+#### Scenario: Painting a building on the street
+- **WHEN** Rotem paints a building's exterior walls and roof on the street and opens it
+- **THEN** the cutaway shell uses those chosen colours
+
+
+
+### Requirement: Framed draw-your-own wall art, Mini Shop kit, and surprise Mailbox gifts
+Selecting a placed `picture` or `poster` SHALL offer a `draw` Play pip opening the drawing canvas with a built-in full 8-color paintbox (`palette: [0..7]`) requiring zero classroom markers, rendering strokes clipped inside the frame/poster in Room and Cutaway. The `store` tab SHALL include `cash_register` (switch action `ring` with ding sound and pop-out coin drawer) and holdable `shopping_bag`. Locked Mailbox gifts (`fairy_lights`, `disco_ball`, `unicorn_plush`, `birthday_banner`) SHALL stay hidden from the `decor` drawer until unlocked, display a pulsing golden ✨ sparkle breadcrumb from the `+` button through `Decor` and `▶` to the tile until placed, and `disco_ball` (`party` switch) SHALL animate colored beams and room Dance Party cheering.

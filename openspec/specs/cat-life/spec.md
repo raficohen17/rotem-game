@@ -138,3 +138,13 @@ top of it is thin air.
 - **WHEN** a cat settles on a rug
 - **THEN** it is on the floor, because a rug is a place rather than a climb
 
+### Requirement: Cats snuggle at night and purr when petted in a room
+At night, a cat deciding where to settle SHALL give 3× weight to beds or sofas
+occupied by a character. In Room view (never in Cutaway), tapping a cat SHALL
+trigger a brief purr, stretch and floating hearts without selecting the cat or
+showing any controls.
+
+
+
+### Requirement: Cats bat floor yarn balls
+When a cat decides to act in a room with a `yarn_ball` on the floor, it SHALL occasionally bat the yarn ball using the shared floor-rolling physics so it rolls and bounces across the room.

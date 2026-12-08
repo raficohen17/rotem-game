@@ -802,6 +802,169 @@ export const ICONS = {
     ctx.stroke();
     fillRR(ctx, -14, -5, 28, 22, 5, c);
   },
+
+  /* An artist's palette, for cycling an item's colour variant. */
+  palette(ctx, c) {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, 18, 15, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    // Thumb hole and three paint wells, cut out so they read on any button tone.
+    fillCircle(ctx, 8, 6, 4.2, '#000');
+    fillCircle(ctx, -9, -4, 3, '#000');
+    fillCircle(ctx, -1, -8, 3, '#000');
+    fillCircle(ctx, 8, -4, 3, '#000');
+    ctx.globalCompositeOperation = 'source-over';
+  },
+
+  chevronLeft(ctx, c) {
+    stroke(ctx, c, 6);
+    ctx.beginPath();
+    ctx.moveTo(6, -13);
+    ctx.lineTo(-7, 0);
+    ctx.lineTo(6, 13);
+    ctx.stroke();
+  },
+
+  chevronRight(ctx, c) {
+    stroke(ctx, c, 6);
+    ctx.beginPath();
+    ctx.moveTo(-6, -13);
+    ctx.lineTo(7, 0);
+    ctx.lineTo(-6, 13);
+    ctx.stroke();
+  },
+
+  /* A speaker with sound waves, for audio on. */
+  soundOn(ctx, c) {
+    fillRR(ctx, -18, -6, 8, 12, 2, c);
+    fillPoly(ctx, [-11, -6, 0, -15, 0, 15, -11, 6], c);
+    stroke(ctx, c, 3.6);
+    ctx.beginPath();
+    ctx.arc(3, 0, 8, -0.75, 0.75);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(3, 0, 14.5, -0.75, 0.75);
+    ctx.stroke();
+  },
+
+  /* The same speaker, crossed out for muted audio. */
+  soundOff(ctx, c) {
+    fillRR(ctx, -18, -6, 8, 12, 2, c);
+    fillPoly(ctx, [-11, -6, 0, -15, 0, 15, -11, 6], c);
+    strokeLine(ctx, 6, -8, 18, 8, c, 4.2);
+    strokeLine(ctx, 18, -8, 6, 8, c, 4.2);
+  },
+
+  /* A birthday candle flame, for lighting and blowing out cake candles. */
+  flame(ctx, c) {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.moveTo(0, -19);
+    ctx.quadraticCurveTo(13, -4, 9, 9);
+    ctx.quadraticCurveTo(5, 18, 0, 18);
+    ctx.quadraticCurveTo(-5, 18, -9, 9);
+    ctx.quadraticCurveTo(-13, -4, 0, -19);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    fillEllipse(ctx, 0, 7, 4, 6.5, '#000');
+    ctx.globalCompositeOperation = 'source-over';
+  },
+
+  /* Three figures together, for gathering everyone around a meal. */
+  gather(ctx, c) {
+    fillCircle(ctx, 0, -11, 6.5, c);
+    fillPoly(ctx, [-9, 17, -7, -1, 7, -1, 9, 17], c);
+    for (const side of [-1, 1]) {
+      fillCircle(ctx, side * 13, -7, 5, c);
+      fillPoly(ctx, [side * 7, 17, side * 9, 2, side * 18, 2, side * 19, 17], c);
+    }
+  },
+
+  /* Sun, for daytime. */
+  sun(ctx, c) {
+    fillCircle(ctx, 0, 0, 9.5, c);
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2;
+      strokeLine(ctx, Math.cos(a) * 13.5, Math.sin(a) * 13.5,
+        Math.cos(a) * 19, Math.sin(a) * 19, c, 3.2);
+    }
+  },
+
+  /* Half sun over horizon, for sunset. */
+  sunset(ctx, c) {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(0, 5, 11, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    strokeLine(ctx, -18, 8, 18, 8, c, 3.6);
+    strokeLine(ctx, -12, 15, 12, 15, c, 3.2);
+    for (const a of [-Math.PI * 0.78, -Math.PI * 0.5, -Math.PI * 0.22]) {
+      strokeLine(ctx, Math.cos(a) * 14, 5 + Math.sin(a) * 14,
+        Math.cos(a) * 19, 5 + Math.sin(a) * 19, c, 3);
+    }
+  },
+
+  /* Crescent moon, for night. */
+  moon(ctx, c) {
+    fillCircle(ctx, -2, 0, 15, c);
+    ctx.globalCompositeOperation = 'destination-out';
+    fillCircle(ctx, 6, -4, 13, '#000');
+    ctx.globalCompositeOperation = 'source-over';
+  },
+
+  /* Cloud with raindrops, for rain toggle. */
+  rain(ctx, c) {
+    fillCircle(ctx, -8, -4, 8, c);
+    fillCircle(ctx, 2, -8, 10, c);
+    fillCircle(ctx, 11, -3, 7, c);
+    fillRR(ctx, -14, -4, 28, 8, 4, c);
+    for (const x of [-9, 0, 9]) {
+      strokeLine(ctx, x, 9, x - 3, 17, c, 3.2);
+    }
+  },
+
+  /* Screen with play triangle, for cycling TV shows. */
+  tvChannel(ctx, c) {
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    roundRect(ctx, -19, -14, 38, 28, 5);
+    ctx.stroke();
+    fillPoly(ctx, [-5, -7, 9, 0, -5, 7], c);
+  },
+
+  /* A coat hanger, for opening a wardrobe's 3-hanger outfit swap. */
+  hanger(ctx, c) {
+    stroke(ctx, c, 3.6);
+    ctx.beginPath();
+    ctx.arc(0, -12, 4.5, Math.PI, Math.PI * 2.4);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(-18, 10);
+    ctx.lineTo(18, 10);
+    ctx.closePath();
+    ctx.stroke();
+  },
+
+  /* A wrapped gift parcel with ribbon bow, for the Street Mailbox. */
+  parcel(ctx, c) {
+    fillRR(ctx, -16, -6, 32, 23, 4, c);
+    fillRR(ctx, -18, -11, 36, 8, 3, c);
+    ctx.globalCompositeOperation = 'destination-out';
+    fillRR(ctx, -3, -11, 6, 28, 1, '#000');
+    fillRR(ctx, -16, 2, 32, 4, 1, '#000');
+    ctx.globalCompositeOperation = 'source-over';
+    stroke(ctx, c, 3.2);
+    ctx.beginPath();
+    ctx.ellipse(-6, -15, 6, 3.5, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(6, -15, 6, 3.5, 0.3, 0, Math.PI * 2);
+    ctx.stroke();
+  },
 };
 
 /** Draws an icon centred at (x, y), scaled from its nominal 44px box. */

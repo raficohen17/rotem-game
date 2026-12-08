@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { hitTest, tabRow } from '../js/ui/widgets.js';
 import { recordingContext, SCREEN, onScreen, MIN_TEXT } from './helpers/recorder.js';
 import { stubGame, withDocument, BOOK_TITLE } from './helpers/stubs.js';
-import { HOUSE_LAYOUT, MAX_BUILDINGS, createBuilding } from '../js/model/world.js';
+import { HOUSE_LAYOUT, MAX_BUILDINGS, createBuilding, placeCharacter, placeItem } from '../js/model/world.js';
 import { EDITABLE_PARTS } from '../js/model/character.js';
 import { EXTRA_TABS } from '../js/scenes/room.js';
 import { CAT_PARTS } from '../js/model/cat.js';
@@ -24,7 +24,9 @@ import { createBookDesigner } from '../js/scenes/bookdesigner.js';
 import { createCatCreator } from '../js/scenes/catcreator.js';
 import { createRuleBook } from '../js/scenes/rulebook.js';
 import { createBoardScene } from '../js/scenes/board.js';
-import { createBoard } from '../js/model/board.js';
+import { createMailboxScene } from '../js/scenes/mailbox.js';
+import { createBoard, MAX_ART_STROKES, MAX_ART_POINTS } from '../js/model/board.js';
+import { LOCKED_GIFTS, giftId } from '../js/model/unlocks.js';
 
 /**
  * Every scene, in the states it is actually seen in.
@@ -115,6 +117,45 @@ function scenes() {
       scene.onTap(row.at(i) + row.w / 2, row.y + row.h / 2);
       return scene;
     });
+  });
+  add('a room with a paged drawer', () => {
+    const game = stubGame();
+    const home = game.world.buildings[0].id;
+    for (let i = 0; i < 11; i += 1) {
+      game.world.characters.push({
+        ...placeCharacter(undefined, HOUSE_LAYOUT[0], 200 + i * 70, 470),
+        building: home,
+      });
+    }
+    const scene = createRoomScene(game, HOUSE_LAYOUT[0]);
+    scene.onTap(1240, 676);
+    const row = tabRow(DRAWER_TABS.length);
+    scene.onTap(row.at(0) + row.w / 2, row.y + row.h / 2);
+    return scene;
+  });
+  add('the street at night in the rain', () => {
+    const game = stubGame();
+    game.world.timeOfDay = 'night';
+    game.world.rain = true;
+    return createStreet(game);
+  });
+  add('the house at night in the rain', () => {
+    const game = stubGame();
+    game.world.timeOfDay = 'night';
+    game.world.rain = true;
+    return createHouse(game);
+  }, { preview: true });
+  add('a room with the 3-hanger wardrobe open', () => {
+    const game = stubGame();
+    const room = game.building.rooms[HOUSE_LAYOUT[0]];
+    const wardrobe = placeItem('wardrobe', 500, 470);
+    room.items.push(wardrobe);
+    const scene = createRoomScene(game, HOUSE_LAYOUT[0]);
+    scene.onPointerDown(20 + 500 * 1.033, 22 + 320 * 1.033);
+    scene.onPointerUp(20 + 500 * 1.033, 22 + 320 * 1.033);
+    const hanger = scene.allControls().find((c) => c.id === 'wardrobe');
+    scene.onTap(hanger.x + hanger.w / 2, hanger.y + hanger.h / 2);
+    return scene;
   });
   add('a room with an item selected', () => {
     const game = stubGame();
@@ -208,6 +249,34 @@ function scenes() {
   add('a room with the class drawer open at the board', () => createRoomScene(
     stubGame(), HOUSE_LAYOUT[0], { open: true, tab: 'class' },
   ));
+  add('framed wall art in the 8-color paintbox', () => {
+    const game = stubGame();
+    const room = game.world.buildings[0].rooms[HOUSE_LAYOUT[0]];
+    const pic = room.items.find((i) => i.item === 'picture');
+    return createBoardScene(game, pic, [], () => {}, () => {}, null, {
+      palette: [0, 1, 2, 3, 4, 5, 6, 7],
+      maxStrokes: MAX_ART_STROKES,
+      maxPoints: MAX_ART_POINTS,
+    });
+  });
+  add('the street mailbox with locked parcels', () => withDocument(() => {
+    const scene = createMailboxScene(stubGame(), () => {});
+    scene.enter();
+    return scene;
+  }));
+  add('the street mailbox with all gifts opened', () => withDocument(() => {
+    const game = stubGame({ unlocks: LOCKED_GIFTS.map((g) => giftId(g.itemId)) });
+    const scene = createMailboxScene(game, () => {});
+    scene.enter();
+    return scene;
+  }));
+  add('the room decor drawer with unlocked gifts and unseen sparkles', () => {
+    const game = stubGame({
+      unlocks: LOCKED_GIFTS.map((g) => giftId(g.itemId)),
+      unseen: ['disco_ball'],
+    });
+    return createRoomScene(game, HOUSE_LAYOUT[0], { open: true, tab: 'decor' });
+  });
 
   return cases;
 }
